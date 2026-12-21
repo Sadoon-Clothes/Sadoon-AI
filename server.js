@@ -361,7 +361,7 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
 function getFallbackForSender(senderId, userText, match, intent = getProductIntent(userText)) {
   const hasPreviousReply = (conversationHistory.get(senderId) || []).some((turn) => turn.role === 'assistant')
   if (!match?.item && !intent && hasPreviousReply) {
-    return `وصلني سؤالك. المعلومة دي مش موجودة في بيانات المتجر الحالية، وأقدر أوصلك بموظف من ${BRAND_NAME}.`
+    return FALLBACK
   }
   return buildOfflineReply(userText, match, intent)
 }
