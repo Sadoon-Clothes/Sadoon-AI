@@ -1,171 +1,156 @@
 [
   {
-    "id": "1",
-    "slug": "mens-cotton-galabeya",
-    "url": "https://sadoon.shop/product/mens-cotton-galabeya",
-    "title": "جلابية رجالي قطن كلاسيك",
-    "description": "A relaxed-fit men's galabeya in soft cotton, made for comfortable everyday wear at home or out.",
-    "price": 1850,
+    "id": "1797510674160",
+    "slug": "h6zpahezf3",
+    "url": "https://sadoon.shop/product/h6zpahezf3",
+    "title": "ثوب العربي كود رواسي",
+    "description": "ثوب شتوي خامة أسلب",
+    "price": 1700,
     "currency": "EGP",
     "colors": [
-      "أبيض",
-      "كحلي",
-      "أسود"
+      "كل الألوان",
+      "كل الألوان"
     ],
     "colorOptions": [
       {
-        "id": "White",
-        "name": "أبيض",
-        "rainbow": false
+        "id": "custom-1797510832437",
+        "name": "كل الألوان",
+        "rainbow": true
       },
       {
-        "id": "Navy",
-        "name": "كحلي",
-        "rainbow": false
-      },
-      {
-        "id": "Black",
-        "name": "أسود",
-        "rainbow": false
+        "id": "custom-1797516392892",
+        "name": "كل الألوان",
+        "rainbow": true
       }
     ],
     "sizes": [
-      "S",
-      "M",
-      "L",
-      "XL",
-      "XXL"
+      "56 - 62"
     ],
-    "sizePrices": {},
+    "sizePrices": {
+      "56 - 62": 1700
+    },
     "images": [
-      "https://images.unsplash.com/photo-1785612515281-078771bccd37?auto=format&fit=crop&w=900&q=85",
-      "https://images.unsplash.com/photo-1781106300784-ea9947a17194?auto=format&fit=crop&w=900&q=85"
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797510786245-h53t17.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516341174-6b5we5.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516373844-6zcp99.webp"
     ],
-    "updatedAt": "2026-12-21T15:37:08.468Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z"
   },
   {
-    "id": "7",
-    "slug": "mens-winter-thermal-set",
-    "url": "https://sadoon.shop/product/mens-winter-thermal-set",
-    "title": "طقم دفاية رجالي شتوي",
-    "description": "A lightweight warm base-layer set with a long-sleeve top and bottoms for cold days.",
-    "price": 1390,
+    "id": "1797515846367",
+    "slug": "yswwuc6y3e",
+    "url": "https://sadoon.shop/product/yswwuc6y3e",
+    "title": "ثوب العربي كود الجمال",
+    "description": "ثوب شتوي خامة جوخ",
+    "price": 1700,
     "currency": "EGP",
     "colors": [
-      "أسود",
-      "كحلي"
+      "رمادي",
+      "جملي",
+      "كل الألوان",
+      "رمادي"
     ],
     "colorOptions": [
       {
-        "id": "Black",
-        "name": "أسود",
+        "id": "custom-1797516123017",
+        "name": "رمادي",
         "rainbow": false
       },
       {
-        "id": "Navy",
-        "name": "كحلي",
+        "id": "custom-1797516150819",
+        "name": "جملي",
+        "rainbow": false
+      },
+      {
+        "id": "custom-1797516246424",
+        "name": "كل الألوان",
+        "rainbow": true
+      },
+      {
+        "id": "custom-1797527072193",
+        "name": "رمادي",
         "rainbow": false
       }
     ],
     "sizes": [
-      "S",
-      "M",
-      "L",
-      "XL",
-      "XXL"
+      "56-64 M_ 2x"
     ],
-    "sizePrices": {},
+    "sizePrices": {
+      "56-64 M_ 2x": 1700
+    },
     "images": [
-      "https://images.unsplash.com/photo-1794978316068-db5ddf107e73?auto=format&fit=crop&w=900&q=85"
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797515958960-fj0l4l.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516052733-umw5wt.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797527065344-xalnh8.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516063271-8fka8m.webp"
     ],
-    "updatedAt": "2026-12-21T15:37:08.468Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z"
   },
   {
-    "id": "9",
-    "slug": "kids-cotton-galabeya",
-    "url": "https://sadoon.shop/product/kids-cotton-galabeya",
-    "title": "جلابية أطفال قطن",
-    "description": "A soft, roomy cotton galabeya designed for comfort and easy movement throughout the day.",
-    "price": 1150,
+    "id": "1797517060924",
+    "slug": "wz223pj9s4",
+    "url": "https://sadoon.shop/product/wz223pj9s4",
+    "title": "ثوب عرباوي بالسروال",
+    "description": "ثوب خريفي و شتوي خامة قطن",
+    "price": 2000,
     "currency": "EGP",
     "colors": [
-      "كحلي",
-      "رملي",
-      "أبيض"
+      "كل الألوان"
     ],
     "colorOptions": [
       {
-        "id": "Navy",
-        "name": "كحلي",
-        "rainbow": false
-      },
-      {
-        "id": "Sand",
-        "name": "رملي",
-        "rainbow": false
-      },
-      {
-        "id": "White",
-        "name": "أبيض",
-        "rainbow": false
+        "id": "custom-1797517121360",
+        "name": "كل الألوان",
+        "rainbow": true
       }
     ],
     "sizes": [
-      "2-3",
-      "4-5",
-      "6-7",
-      "8-9",
-      "10-12"
+      "56_62 L_XL"
     ],
-    "sizePrices": {},
+    "sizePrices": {
+      "56_62 L_XL": 2000
+    },
     "images": [
-      "https://images.unsplash.com/photo-1519238263530-99bdd11df2ea?auto=format&fit=crop&w=900&q=85",
-      "https://images.unsplash.com/photo-1503919545889-aef636e10ad4?auto=format&fit=crop&w=900&q=85"
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517118447-rgc0z7.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp"
     ],
-    "updatedAt": "2026-12-21T15:37:08.468Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z"
   },
   {
-    "id": "10",
-    "slug": "kids-winter-thermal-set",
-    "url": "https://sadoon.shop/product/kids-winter-thermal-set",
-    "title": "طقم دفاية شتوي للأطفال",
-    "description": "A cozy two-piece base layer that keeps kids warm under everyday clothes on chilly days.",
-    "price": 950,
+    "id": "1797592584661",
+    "slug": "g7saw973sy",
+    "url": "https://sadoon.shop/product/g7saw973sy",
+    "title": "موديل قطري مبطن قطيفه",
+    "description": "ثوب شتوي خامة أسلب مبطن قطيفة مقاسات من 56 ل 62 M_2X",
+    "price": 1800,
     "currency": "EGP",
     "colors": [
-      "أسود",
-      "كحلي",
-      "كريمي"
+      "عنابي",
+      "كل الألوان"
     ],
     "colorOptions": [
       {
-        "id": "Black",
-        "name": "أسود",
+        "id": "custom-1797592768902",
+        "name": "عنابي",
         "rainbow": false
       },
       {
-        "id": "Navy",
-        "name": "كحلي",
-        "rainbow": false
-      },
-      {
-        "id": "Cream",
-        "name": "كريمي",
-        "rainbow": false
+        "id": "custom-1797592812160",
+        "name": "كل الألوان",
+        "rainbow": true
       }
     ],
     "sizes": [
-      "2-3",
-      "4-5",
-      "6-7",
-      "8-9",
-      "10-12"
+      "56-62   M_2X"
     ],
-    "sizePrices": {},
+    "sizePrices": {
+      "56-62   M_2X": 1800
+    },
     "images": [
-      "https://images.unsplash.com/photo-1513589669142-c71a6de1ed20?auto=format&fit=crop&w=900&q=85"
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592611650-24g3jx.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592639044-pckyo4.webp"
     ],
-    "updatedAt": "2026-12-21T15:37:08.468Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z"
   },
   {
     "id": "screenshot-qatari-velvet-lined",
@@ -192,36 +177,6 @@
       "M_2X 56-62": 1800
     },
     "images": [],
-    "updatedAt": "2026-12-21T15:37:08.468Z"
-  },
-  {
-    "id": "screenshot-arabawi-sarwal",
-    "slug": "wz223pj9s4",
-    "url": "https://sadoon.shop/product/wz223pj9s4",
-    "title": "ثوب عرباوي بالسروال",
-    "description": "",
-    "price": 2000,
-    "currency": "EGP",
-    "colors": [
-      "كل الألوان"
-    ],
-    "colorOptions": [
-      {
-        "id": "كل الألوان",
-        "name": "كل الألوان",
-        "rainbow": false
-      }
-    ],
-    "sizes": [
-      "56_62 L_XL"
-    ],
-    "sizePrices": {
-      "56_62 L_XL": 2000
-    },
-    "images": [
-      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517118447-rgc0z7.webp",
-      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp"
-    ],
-    "updatedAt": "2026-12-21T15:37:08.468Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z"
   }
 ]

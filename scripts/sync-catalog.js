@@ -2,6 +2,7 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 
 const ROOT = path.resolve(__dirname, '..')
+require('dotenv').config({ path: path.join(ROOT, '.env') })
 const DEFAULT_LOCAL = path.resolve(ROOT, '..', 'clothes-data', 'storeData.json')
 const DEFAULT_API = 'https://clothes-backend-three.vercel.app/api/store'
 const COLOR_LABELS_AR = {
