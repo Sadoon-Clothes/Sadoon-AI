@@ -154,19 +154,33 @@ function savePostMapping(postId, text) {
 
 async function generateSalesReply(senderId, userText, imageUrls = [], postId, { fullProduct = false, postDescription = '' } = {}) {
   const history = conversationHistory.get(senderId) || []
-  const directMatch = matchProduct(userText, { postId, postMap: runtimePostMap })
-  if (imageUrls.length && !directMatch.item) {
+  let directMatch = matchProduct(userText, { postId, postMap: runtimePostMap })
+  let imageConfirmed = false
+  if (imageUrls.length) {
+    const textMatch = matchProduct(userText, { postMap: {} })
     const normalizedImages = imageUrls.map((url) => { try { return new URL(url).pathname } catch { return url } })
     const imageMatch = getCatalog().find((item) => (item.images || []).some((image) => {
       try { return normalizedImages.includes(new URL(image).pathname) } catch { return normalizedImages.includes(image) }
     }))
     if (imageMatch) {
-      directMatch.item = imageMatch
-      directMatch.candidates = [imageMatch]
+      directMatch = { ...directMatch, item: imageMatch, candidates: [imageMatch] }
+      imageConfirmed = true
+    } else if (textMatch.item) {
+      directMatch = textMatch
+    } else if (fullProduct || postId) {
+      // A remembered sender or an old post-map entry must not override what the image shows.
+      directMatch = { ...directMatch, item: null, candidates: [] }
+    }
+  }
+  if (fullProduct && postId && directMatch.item && !imageConfirmed) {
+    const mapping = runtimePostMap[postId]
+    const mappingTextMatch = mapping?.description ? matchProduct(mapping.description, { postMap: {} }) : null
+    if (!mappingTextMatch?.item || mappingTextMatch.item.slug !== directMatch.item.slug) {
+      directMatch = { ...directMatch, item: null, candidates: [] }
     }
   }
   const intent = getProductIntent(userText)
-  const previousSlug = intent && conversationProducts.get(senderId)
+  const previousSlug = intent && !fullProduct && conversationProducts.get(senderId)
   const hasStrongReference = Boolean(postId || directMatch.urls.length || directMatch.item)
   const match = directMatch.item && (hasStrongReference || !previousSlug) ? directMatch : previousSlug
     ? { ...directMatch, item: getCatalog().find((item) => item.slug === previousSlug) || null }
@@ -402,6 +416,12 @@ async function handleWebhook(body, { dryRun = false } = {}) {
       savePostMapping(postId, [postText, postContext.permalink].filter(Boolean).join('\n'))
       const senderId = value.from?.id
       if (commentId && wasProcessed(`comment:${commentId}`)) continue
+      if (commentId && senderId && normalizeText(message)) {
+        const fingerprint = `comment-fingerprint:${postId}:${senderId}:${normalizeText(message)}`
+        const seenAt = processedEvents.get(fingerprint)
+        if (seenAt && Date.now() - seenAt < 30_000) continue
+        processedEvents.set(fingerprint, Date.now())
+      }
       if (!dryRun && commentId && senderId && senderId !== process.env.PAGE_ID) {
         let reply = FALLBACK
         try {

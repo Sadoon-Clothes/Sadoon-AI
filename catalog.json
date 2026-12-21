@@ -41,7 +41,7 @@
       "https://images.unsplash.com/photo-1785612515281-078771bccd37?auto=format&fit=crop&w=900&q=85",
       "https://images.unsplash.com/photo-1781106300784-ea9947a17194?auto=format&fit=crop&w=900&q=85"
     ],
-    "updatedAt": "2026-12-21T15:24:04.894Z"
+    "updatedAt": "2026-12-21T15:37:08.468Z"
   },
   {
     "id": "7",
@@ -78,7 +78,7 @@
     "images": [
       "https://images.unsplash.com/photo-1794978316068-db5ddf107e73?auto=format&fit=crop&w=900&q=85"
     ],
-    "updatedAt": "2026-12-21T15:24:04.894Z"
+    "updatedAt": "2026-12-21T15:37:08.468Z"
   },
   {
     "id": "9",
@@ -122,7 +122,7 @@
       "https://images.unsplash.com/photo-1519238263530-99bdd11df2ea?auto=format&fit=crop&w=900&q=85",
       "https://images.unsplash.com/photo-1503919545889-aef636e10ad4?auto=format&fit=crop&w=900&q=85"
     ],
-    "updatedAt": "2026-12-21T15:24:04.894Z"
+    "updatedAt": "2026-12-21T15:37:08.468Z"
   },
   {
     "id": "10",
@@ -165,7 +165,7 @@
     "images": [
       "https://images.unsplash.com/photo-1513589669142-c71a6de1ed20?auto=format&fit=crop&w=900&q=85"
     ],
-    "updatedAt": "2026-12-21T15:24:04.894Z"
+    "updatedAt": "2026-12-21T15:37:08.468Z"
   },
   {
     "id": "screenshot-qatari-velvet-lined",
@@ -192,6 +192,36 @@
       "M_2X 56-62": 1800
     },
     "images": [],
-    "updatedAt": "2026-12-21T15:24:04.894Z"
+    "updatedAt": "2026-12-21T15:37:08.468Z"
+  },
+  {
+    "id": "screenshot-arabawi-sarwal",
+    "slug": "wz223pj9s4",
+    "url": "https://sadoon.shop/product/wz223pj9s4",
+    "title": "ثوب عرباوي بالسروال",
+    "description": "",
+    "price": 2000,
+    "currency": "EGP",
+    "colors": [
+      "كل الألوان"
+    ],
+    "colorOptions": [
+      {
+        "id": "كل الألوان",
+        "name": "كل الألوان",
+        "rainbow": false
+      }
+    ],
+    "sizes": [
+      "56_62 L_XL"
+    ],
+    "sizePrices": {
+      "56_62 L_XL": 2000
+    },
+    "images": [
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517118447-rgc0z7.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp"
+    ],
+    "updatedAt": "2026-12-21T15:37:08.468Z"
   }
 ]

@@ -10,5 +10,20 @@
     "sizes": ["M_2X 56-62"],
     "sizePrices": { "M_2X 56-62": 1800 },
     "images": []
+  },
+  {
+    "id": "screenshot-arabawi-sarwal",
+    "slug": "wz223pj9s4",
+    "url": "https://sadoon.shop/product/wz223pj9s4",
+    "title": "ثوب عرباوي بالسروال",
+    "price": 2000,
+    "currency": "EGP",
+    "colors": ["كل الألوان"],
+    "sizes": ["56_62 L_XL"],
+    "sizePrices": { "56_62 L_XL": 2000 },
+    "images": [
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517118447-rgc0z7.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp"
+    ]
   }
 ]

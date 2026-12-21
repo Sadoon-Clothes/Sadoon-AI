@@ -132,13 +132,25 @@ function matchProduct(text, { postId, catalog = getCatalog(), postMap = getPostM
   const urls = extractUrls(text)
   const mapped = postId && postMap[postId]
   const mappedSlug = typeof mapped === 'string' ? mapped : mapped?.slug
+  const queryWords = [...new Set(normalizeText(text).split(' ').filter((word) => word.length > 1))]
+  const titleMatchesFor = (item) => [...new Set(normalizeText(item.title).split(' ').filter((word) => word.length > 1))]
+    .filter((titleWord) => queryWords.some((queryWord) => tokensMatch(queryWord, titleWord)))
+  const explicitTitleMatch = (item) => {
+    const titleMatches = titleMatchesFor(item)
+    if (titleMatches.length >= 2) return true
+    return titleMatches.some((matched) => matched.length >= 5 && catalog.filter((candidate) => {
+      return normalizeText(candidate.title).split(' ').some((candidateWord) => tokensMatch(candidateWord, matched))
+    }).length === 1)
+  }
+  const mappingConflictsWithText = Boolean(mappedSlug && (
+    catalog.some((item) => item.slug !== mappedSlug && explicitTitleMatch(item))
+    || urls.some((url) => catalog.some((item) => item.slug !== mappedSlug && (url === item.url || url.includes(`/${item.slug}`))))
+  ))
   const candidates = catalog.map((item) => {
     let score = 0
-    if (mappedSlug && item.slug === mappedSlug) score += 100
+    if (mappedSlug && !mappingConflictsWithText && item.slug === mappedSlug) score += 100
     if (urls.some((url) => url === item.url || url.includes(`/${item.slug}`))) score += 100
-    const queryWords = [...new Set(normalizeText(text).split(' ').filter((word) => word.length > 1))]
-    const titleWords = [...new Set(normalizeText(item.title).split(' ').filter((word) => word.length > 1))]
-    const titleMatches = titleWords.filter((titleWord) => queryWords.some((queryWord) => tokensMatch(queryWord, titleWord)))
+    const titleMatches = titleMatchesFor(item)
     score += titleMatches.length * 4
     const optionWords = normalizeText([...(item.colors || []), ...(item.sizes || [])].join(' ')).split(' ').filter((word) => word.length > 1)
     score += queryWords.filter((word) => optionWords.some((option) => tokensMatch(word, option))).length
