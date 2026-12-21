@@ -34,6 +34,44 @@ function normalizeText(value) {
   return text
 }
 
+function tokenForms(token) {
+  const forms = new Set([token])
+  const withoutConjunction = token.replace(/^[وبفل]/, '')
+  if (withoutConjunction) forms.add(withoutConjunction)
+  for (const form of [...forms]) {
+    const withoutArticle = form.replace(/^ال(?=.{3,}$)/, '')
+    if (withoutArticle) forms.add(withoutArticle)
+  }
+  return forms
+}
+
+function editDistanceAtMostOne(left, right) {
+  if (left === right) return true
+  if (Math.abs(left.length - right.length) > 1) return false
+  let i = 0
+  let j = 0
+  let edits = 0
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) { i += 1; j += 1; continue }
+    edits += 1
+    if (edits > 1) return false
+    if (left.length > right.length) i += 1
+    else if (right.length > left.length) j += 1
+    else { i += 1; j += 1 }
+  }
+  return edits + Number(i < left.length || j < right.length) <= 1
+}
+
+function tokensMatch(queryToken, productToken) {
+  for (const queryForm of tokenForms(queryToken)) {
+    for (const productForm of tokenForms(productToken)) {
+      if (queryForm === productForm) return true
+      if (Math.min(queryForm.length, productForm.length) >= 5 && editDistanceAtMostOne(queryForm, productForm)) return true
+    }
+  }
+  return false
+}
+
 function loadJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback }
 }
@@ -98,9 +136,19 @@ function matchProduct(text, { postId, catalog = getCatalog(), postMap = getPostM
     let score = 0
     if (mappedSlug && item.slug === mappedSlug) score += 100
     if (urls.some((url) => url === item.url || url.includes(`/${item.slug}`))) score += 100
-    const haystack = normalizeText([item.title, item.slug, ...(item.colors || []), ...(item.sizes || [])].join(' '))
-    const words = [...new Set(normalizeText(text).split(' ').filter((word) => word.length > 1))]
-    score += words.reduce((sum, word) => sum + (haystack.includes(word) ? 1 : 0), 0)
+    const queryWords = [...new Set(normalizeText(text).split(' ').filter((word) => word.length > 1))]
+    const titleWords = [...new Set(normalizeText(item.title).split(' ').filter((word) => word.length > 1))]
+    const titleMatches = titleWords.filter((titleWord) => queryWords.some((queryWord) => tokensMatch(queryWord, titleWord)))
+    score += titleMatches.length * 4
+    const optionWords = normalizeText([...(item.colors || []), ...(item.sizes || [])].join(' ')).split(' ').filter((word) => word.length > 1)
+    score += queryWords.filter((word) => optionWords.some((option) => tokensMatch(word, option))).length
+    if (normalizeText(item.slug).split(' ').some((slugWord) => queryWords.some((word) => tokensMatch(word, slugWord)))) score += 2
+    if (!mappedSlug && !urls.length && titleMatches.length < 2) {
+      const uniqueSpecificTitleToken = titleMatches.some((matched) => matched.length >= 5 && catalog.filter((candidate) => {
+        return normalizeText(candidate.title).split(' ').some((candidateWord) => tokensMatch(candidateWord, matched))
+      }).length === 1)
+      if (!uniqueSpecificTitleToken) score = 0
+    }
     return { item, score }
   }).filter((entry) => entry.score > 0).sort((a, b) => b.score - a.score)
   return { item: candidates[0]?.item || null, candidates: candidates.slice(0, 3).map(({ item }) => item), urls }
