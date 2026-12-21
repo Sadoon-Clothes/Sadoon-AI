@@ -1,0 +1,177 @@
+[
+  {
+    "id": "1797510674160",
+    "slug": "h6zpahezf3",
+    "url": "https://sadoon.shop/product/h6zpahezf3",
+    "title": "ثوب العربي كود رواسي",
+    "price": 1700,
+    "currency": "EGP",
+    "colors": [
+      "كل الألوان",
+      "كل الألوان"
+    ],
+    "colorOptions": [
+      {
+        "id": "custom-1797510832437",
+        "name": "كل الألوان",
+        "rainbow": true
+      },
+      {
+        "id": "custom-1797516392892",
+        "name": "كل الألوان",
+        "rainbow": true
+      }
+    ],
+    "sizes": [
+      "56 - 62"
+    ],
+    "sizePrices": {
+      "56 - 62": 1700
+    },
+    "images": [
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797510786245-h53t17.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516341174-6b5we5.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516373844-6zcp99.webp"
+    ],
+    "updatedAt": "2026-12-21T12:30:28.916Z"
+  },
+  {
+    "id": "1797515846367",
+    "slug": "yswwuc6y3e",
+    "url": "https://sadoon.shop/product/yswwuc6y3e",
+    "title": "ثوب العربي كود الجمال",
+    "price": 1700,
+    "currency": "EGP",
+    "colors": [
+      "رمادي",
+      "جملي",
+      "كل الألوان",
+      "رمادي"
+    ],
+    "colorOptions": [
+      {
+        "id": "custom-1797516123017",
+        "name": "رمادي",
+        "rainbow": false
+      },
+      {
+        "id": "custom-1797516150819",
+        "name": "جملي",
+        "rainbow": false
+      },
+      {
+        "id": "custom-1797516246424",
+        "name": "كل الألوان",
+        "rainbow": true
+      },
+      {
+        "id": "custom-1797527072193",
+        "name": "رمادي",
+        "rainbow": false
+      }
+    ],
+    "sizes": [
+      "56-64 M_ 2x"
+    ],
+    "sizePrices": {
+      "56-64 M_ 2x": 1700
+    },
+    "images": [
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797515958960-fj0l4l.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516052733-umw5wt.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797527065344-xalnh8.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516063271-8fka8m.webp"
+    ],
+    "updatedAt": "2026-12-21T12:30:28.916Z"
+  },
+  {
+    "id": "1797517060924",
+    "slug": "wz223pj9s4",
+    "url": "https://sadoon.shop/product/wz223pj9s4",
+    "title": "ثوب عرباوي بالسروال",
+    "price": 2000,
+    "currency": "EGP",
+    "colors": [
+      "كل الألوان"
+    ],
+    "colorOptions": [
+      {
+        "id": "custom-1797517121360",
+        "name": "كل الألوان",
+        "rainbow": true
+      }
+    ],
+    "sizes": [
+      "56_62 L_XL"
+    ],
+    "sizePrices": {
+      "56_62 L_XL": 2000
+    },
+    "images": [
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517118447-rgc0z7.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp"
+    ],
+    "updatedAt": "2026-12-21T12:30:28.916Z"
+  },
+  {
+    "id": "1797592584661",
+    "slug": "g7saw973sy",
+    "url": "https://sadoon.shop/product/g7saw973sy",
+    "title": "موديل قطري مبطن قطيفه",
+    "price": 1800,
+    "currency": "EGP",
+    "colors": [
+      "عنابي",
+      "كل الألوان"
+    ],
+    "colorOptions": [
+      {
+        "id": "custom-1797592768902",
+        "name": "عنابي",
+        "rainbow": false
+      },
+      {
+        "id": "custom-1797592812160",
+        "name": "كل الألوان",
+        "rainbow": true
+      }
+    ],
+    "sizes": [
+      "56-62   M_2X"
+    ],
+    "sizePrices": {
+      "56-62   M_2X": 1800
+    },
+    "images": [
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592611650-24g3jx.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592639044-pckyo4.webp"
+    ],
+    "updatedAt": "2026-12-21T12:30:28.916Z"
+  },
+  {
+    "id": "screenshot-qatari-velvet-lined",
+    "slug": "qatari-velvet-lined-model",
+    "url": "https://sadoon.shop/product/sadoon-q7saw973sy",
+    "title": "موديل قطري مبطن قطيفة",
+    "price": 1800,
+    "currency": "EGP",
+    "colors": [
+      "عنابي"
+    ],
+    "colorOptions": [
+      {
+        "id": "عنابي",
+        "name": "عنابي",
+        "rainbow": false
+      }
+    ],
+    "sizes": [
+      "M_2X 56-62"
+    ],
+    "sizePrices": {
+      "M_2X 56-62": 1800
+    },
+    "images": [],
+    "updatedAt": "2026-12-21T12:30:28.916Z"
+  }
+]

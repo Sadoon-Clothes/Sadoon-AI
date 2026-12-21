@@ -1,0 +1,122 @@
+const fs = require('node:fs/promises')
+const path = require('node:path')
+
+const ROOT = path.resolve(__dirname, '..')
+const DEFAULT_LOCAL = path.resolve(ROOT, '..', 'clothes-data', 'storeData.json')
+const DEFAULT_API = 'https://clothes-backend-three.vercel.app/api/store'
+const COLOR_LABELS_AR = {
+  black: 'أسود', white: 'أبيض', sand: 'رملي', olive: 'زيتوني', champagne: 'شامبانيا', stone: 'حجري', navy: 'كحلي',
+  cream: 'كريمي', charcoal: 'فحمي', rose: 'وردي', 'mid wash': 'أزرق متوسط', 'light wash': 'أزرق فاتح', bone: 'عاجي',
+  espresso: 'بني داكن', tan: 'جملي', gold: 'ذهبي', silver: 'فضي', burgundy: 'نبيتي', red: 'أحمر', blue: 'أزرق',
+  green: 'أخضر', beige: 'بيج', purple: 'بنفسجي', pink: 'وردي', rainbow: 'كل الألوان',
+}
+
+function text(value) {
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object') return value.ar || value.en || Object.values(value).find((entry) => typeof entry === 'string') || ''
+  return value == null ? '' : String(value)
+}
+
+function normalize(product, updatedAt, translations = {}) {
+  const slug = text(product.slug || product.id).trim()
+  const images = Array.isArray(product.images) ? product.images : product.image ? [product.image] : []
+  const sizePrices = product.sizePrices && typeof product.sizePrices === 'object' ? product.sizePrices : {}
+  const translatedTitle = translations?.ar?.products?.[slug]?.name || product.translations?.ar?.name
+  const colorIds = Array.isArray(product.colors) ? product.colors : Array.isArray(product.variants?.colors) ? product.variants.colors : []
+  const colorOptions = colorIds.map((entry) => {
+    const id = text(entry?.id || entry?.name || entry)
+    const details = product.colorDetails?.[id] || {}
+    const name = (details.rainbow === true || details.rainbow === 'true')
+      ? COLOR_LABELS_AR.rainbow
+      : details.nameAr || details.nameEn || COLOR_LABELS_AR[id.toLowerCase()] || details.hex || (id.startsWith('custom-') ? 'لون غير مسمى' : id)
+    const secondName = details.secondNameAr || details.secondNameEn || details.secondHex
+    return { id, name: secondName ? `${name} + ${secondName}` : name, rainbow: details.rainbow === true || details.rainbow === 'true' }
+  })
+  let url = product.url || `https://sadoon.shop/product/${encodeURIComponent(slug)}`
+  try {
+    const parsed = new URL(url, 'https://sadoon.shop')
+    if (parsed.hostname !== 'sadoon.shop' && !parsed.hostname.endsWith('.sadoon.shop')) throw new Error('catalog url must stay on sadoon.shop')
+    parsed.pathname = decodeURIComponent(parsed.pathname).replace(/سعدون/g, 'sadoon').replace(/^\/products\//, '/product/').split('/').map(encodeURIComponent).join('/')
+    url = parsed.href
+  } catch { url = `https://sadoon.shop/product/${encodeURIComponent(slug.replace(/سعدون/g, 'sadoon'))}` }
+  return {
+    id: String(product.id ?? slug), slug,
+    url,
+    title: text(translatedTitle || product.name || product.title || slug),
+    price: Number(product.price) || Math.min(...Object.values(sizePrices).map(Number).filter((price) => Number.isFinite(price) && price > 0)) || 0,
+    currency: text(product.currency || 'EGP'),
+    colors: colorOptions.map((color) => color.name).filter(Boolean),
+    colorOptions,
+    sizes: (Array.isArray(product.sizes) ? product.sizes : Array.isArray(product.variants?.sizes) ? product.variants.sizes : []).map((size) => text(size.name || size)).filter(Boolean),
+    sizePrices,
+    images: images.map((image) => typeof image === 'string' ? image : image.url || image.src).filter(Boolean),
+    updatedAt,
+  }
+}
+
+async function readLocal() {
+  const configured = process.env.CATALOG_SOURCE_FILE && path.resolve(ROOT, process.env.CATALOG_SOURCE_FILE)
+  const source = configured || DEFAULT_LOCAL
+  try { return JSON.parse(await fs.readFile(source, 'utf8')) } catch (error) {
+    if (configured) throw new Error(`Unable to read configured CATALOG_SOURCE_FILE: ${error.message}`)
+    return null
+  }
+}
+
+async function fetchStore() {
+  const url = process.env.CATALOG_API_URL || DEFAULT_API
+  const response = await fetch(url, { headers: { 'User-Agent': 'SadoonCatalogSync/1.0 (+https://sadoon.shop)', Accept: 'application/json,text/html;q=0.8' } })
+  if (!response.ok) throw new Error(`Catalog HTTP ${response.status}`)
+  const body = await response.text()
+  try { return JSON.parse(body) } catch { return scrapeHtml(body, url) }
+}
+
+function scrapeHtml(html, baseUrl) {
+  const found = []
+  const blocks = html.match(/<script[^>]*type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi) || []
+  for (const block of blocks) {
+    const raw = block.replace(/^.*?>/s, '').replace(/<\/script>$/i, '')
+    try {
+      const parsed = JSON.parse(raw)
+      const values = Array.isArray(parsed) ? parsed : [parsed]
+      for (const value of values) {
+        const products = value['@type'] === 'ItemList' ? value.itemListElement.map((item) => item.item || item) : [value]
+        for (const product of products) if (String(product['@type']).includes('Product')) found.push({
+          id: product.sku || product.productID || product.name, slug: (product.url || '').split('/').filter(Boolean).pop(),
+          url: new URL(product.url || baseUrl, baseUrl).href, title: product.name,
+          price: product.offers?.price ?? product.offers?.[0]?.price,
+          currency: product.offers?.priceCurrency || product.offers?.[0]?.priceCurrency,
+          images: Array.isArray(product.image) ? product.image : product.image ? [product.image] : [],
+        })
+      }
+    } catch {}
+  }
+  if (!found.length) throw new Error('No product data found. Set CATALOG_SOURCE_FILE or CATALOG_API_URL to the storefront catalog.')
+  return { products: found }
+}
+
+async function main() {
+  let source
+  if (process.env.CATALOG_API_URL) source = await fetchStore()
+  else {
+    source = await readLocal()
+    if (!source) source = await fetchStore()
+  }
+  const products = Array.isArray(source) ? source : source.products
+  if (!Array.isArray(products)) throw new Error('Catalog source has no products array')
+  const updatedAt = new Date().toISOString()
+  const normalizedBySlug = new Map(products.map((product) => normalize(product, updatedAt, source.translations)).filter((product) => product.slug && product.title).map((product) => [product.slug, product]))
+  try {
+    const overrides = JSON.parse(await fs.readFile(path.join(ROOT, 'catalog.overrides.json'), 'utf8'))
+    for (const override of Array.isArray(overrides) ? overrides : []) {
+      const product = normalize(override, updatedAt)
+      if (product.slug && product.title) normalizedBySlug.set(product.slug, product)
+    }
+  } catch (error) { if (error.code !== 'ENOENT') throw error }
+  const normalized = [...normalizedBySlug.values()]
+  await fs.writeFile(path.join(ROOT, 'catalog.json'), `${JSON.stringify(normalized, null, 2)}\n`, 'utf8')
+  console.log(`Synced ${normalized.length} products to catalog.json`)
+}
+
+if (require.main === module) main().catch((error) => { console.error(`Catalog sync failed: ${error.message}`); process.exitCode = 1 })
+module.exports = { normalize, scrapeHtml }
