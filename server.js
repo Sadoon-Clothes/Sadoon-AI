@@ -89,19 +89,19 @@ async function sendMessengerText(recipientId, text) {
   } catch (error) { console.error(`Messenger send failed: ${safeError(error)}`) }
 }
 
-async function sendCommentReply(commentId, text) {
+async function sendPrivateCommentReply(commentId, text) {
   if (!PAGE_ACCESS_TOKEN || !commentId) return
   try {
-    const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(commentId)}/replies?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+    const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(commentId)}/private_replies?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: withBrandName(text) }),
       signal: AbortSignal.timeout(5000),
     })
     if (!response.ok) {
       let code = ''
       try { code = (await response.json()).error?.code || '' } catch {}
-      console.error(`Comment reply failed (HTTP ${response.status}${code ? `, Graph code ${code}` : ''}).`)
-    }
-  } catch (error) { console.error(`Comment reply failed: ${safeError(error)}`) }
+      console.error(`Private comment reply failed (HTTP ${response.status}${code ? `, Graph code ${code}` : ''}).`)
+    } else console.log('Private comment reply sent.')
+  } catch (error) { console.error(`Private comment reply failed: ${safeError(error)}`) }
 }
 
 function extractPostImages(attachments, output = []) {
@@ -427,7 +427,7 @@ async function handleWebhook(body, { dryRun = false } = {}) {
         try {
           reply = await generateSalesReply(senderId, `${postText}\n${message}`, postContext.imageUrls, postId, { fullProduct: true, postDescription: postText })
         } catch (error) { console.error(`Comment AI fallback (${safeError(error)}).`) }
-        await sendCommentReply(commentId, reply)
+        await sendPrivateCommentReply(commentId, reply)
       }
     }
     for (const event of entry.messaging || []) {
