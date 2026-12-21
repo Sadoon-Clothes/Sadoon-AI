@@ -17,6 +17,19 @@ function text(value) {
   return value == null ? '' : String(value)
 }
 
+function descriptionText(value) {
+  if (typeof value === 'string') return value.trim()
+  if (Array.isArray(value)) return value.map(descriptionText).filter(Boolean).join('، ')
+  if (value && typeof value === 'object') {
+    if (typeof value.ar === 'string' || typeof value.en === 'string') return text(value).trim()
+    return Object.entries(value).map(([key, entry]) => {
+      const content = descriptionText(entry)
+      return content ? `${key}: ${content}` : ''
+    }).filter(Boolean).join('، ')
+  }
+  return value == null ? '' : String(value)
+}
+
 function normalize(product, updatedAt, translations = {}) {
   const slug = text(product.slug || product.id).trim()
   const images = Array.isArray(product.images) ? product.images : product.image ? [product.image] : []
@@ -43,6 +56,7 @@ function normalize(product, updatedAt, translations = {}) {
     id: String(product.id ?? slug), slug,
     url,
     title: text(translatedTitle || product.name || product.title || slug),
+    description: descriptionText(product.description || product.shortDescription || product.longDescription || product.details || product.summary || product.specifications || translations?.ar?.products?.[slug]?.description || ''),
     price: Number(product.price) || Math.min(...Object.values(sizePrices).map(Number).filter((price) => Number.isFinite(price) && price > 0)) || 0,
     currency: text(product.currency || 'EGP'),
     colors: colorOptions.map((color) => color.name).filter(Boolean),
@@ -84,6 +98,7 @@ function scrapeHtml(html, baseUrl) {
         for (const product of products) if (String(product['@type']).includes('Product')) found.push({
           id: product.sku || product.productID || product.name, slug: (product.url || '').split('/').filter(Boolean).pop(),
           url: new URL(product.url || baseUrl, baseUrl).href, title: product.name,
+          description: text(product.description || ''),
           price: product.offers?.price ?? product.offers?.[0]?.price,
           currency: product.offers?.priceCurrency || product.offers?.[0]?.priceCurrency,
           images: Array.isArray(product.image) ? product.image : product.image ? [product.image] : [],
@@ -119,4 +134,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((error) => { console.error(`Catalog sync failed: ${error.message}`); process.exitCode = 1 })
-module.exports = { normalize, scrapeHtml }
+module.exports = { descriptionText, normalize, scrapeHtml }
