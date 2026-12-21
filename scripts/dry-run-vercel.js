@@ -8,8 +8,10 @@ process.env.PAGE_ACCESS_TOKEN = ''
 process.env.GEMINI_API_KEY = ''
 process.env.GOOGLE_API_KEY = ''
 process.env.CATALOG_JSON_URL = ''
+process.env.SITE_URL = 'https://sadoon.shop'
+process.env.WHATSAPP_PURCHASE_URL = 'https://wa.me/201149136865'
 
-const { app, handleWebhook } = require('../server')
+const { app, buildProductSummaryReply, generateSalesReply, handleWebhook } = require('../server')
 const apiApp = require('../api')
 const { getCatalog } = require('../catalog')
 assert.equal(apiApp, app, 'Vercel entrypoint must export the Express app')
@@ -42,6 +44,18 @@ async function main() {
 
     const product = getCatalog()[0]
     assert.ok(product?.url, 'dry-run needs the local catalog fixture')
+    const imageFallback = await generateSalesReply('dry-image-sender', '', ['https://example.com/unmatched-image.jpg'])
+    assert.ok(imageFallback.includes('https://sadoon.shop'), 'unmatched images must include the website link')
+    assert.ok(imageFallback.includes('https://wa.me/201149136865'), 'unmatched images must include the WhatsApp contact link')
+
+    const unknownCommentReply = await generateSalesReply('dry-comment-sender', 'unlisted mystery item', [], 'unmapped-post', { fullProduct: true })
+    assert.ok(unknownCommentReply.includes('https://sadoon.shop'), 'unmatched post comments must include the website link')
+    assert.ok(unknownCommentReply.includes('https://wa.me/201149136865'), 'unmatched post comments must include the WhatsApp contact link')
+
+    const productReply = buildProductSummaryReply(product)
+    assert.ok(productReply.includes(product.url), 'product replies must use the catalog product URL')
+    assert.ok(productReply.includes('https://wa.me/201149136865'), 'product replies must include a WhatsApp order link')
+
     const parsed = await handleWebhook({
       object: 'page',
       entry: [{
