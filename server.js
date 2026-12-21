@@ -3,23 +3,25 @@ const express = require('express')
 const fs = require('node:fs')
 const path = require('node:path')
 const { GoogleGenAI } = require('@google/genai')
-const { getCatalog, getPostMap, getSafeInfo, matchProduct, normalizeText } = require('./catalog')
+const { getCatalog, getPostMap, getSafeInfo, matchProduct, normalizeText, refreshCatalog } = require('./catalog')
 
 const app = express()
 app.use(express.json({ limit: '2mb' }))
 const PORT = process.env.PORT || 3000
+const WEBHOOK_PROCESSING_TIMEOUT_MS = Math.max(1000, Math.min(25_000, Number(process.env.WEBHOOK_PROCESSING_TIMEOUT_MS) || 15_000))
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN
 const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
 const MODEL_CANDIDATES = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))]
 const ai = GEMINI_API_KEY ? new GoogleGenAI({
   apiKey: GEMINI_API_KEY,
-  httpOptions: { retryOptions: { attempts: 3, initialDelay: 1, maxDelay: 4, expBase: 2, jitter: 0.5 } },
+  httpOptions: { timeout: 8000, retryOptions: { attempts: 2, initialDelay: 0.5, maxDelay: 1.5, expBase: 2, jitter: 0.5 } },
 }) : null
 const conversationHistory = new Map()
 const conversationProducts = new Map()
 const processedEvents = new Map()
 const POST_MAP_FILE = path.join(__dirname, 'data', 'post-map.json')
+const runtimePostMap = getPostMap()
 const BRAND_NAME = 'سعدون'
 const FALLBACK = `أهلاً بيك في ${BRAND_NAME}! وصلنا سؤالك. أقدر أساعدك بمعلومات المنتجات المتاحة، ولو محتاج تفاصيل مش موجودة هحوّلك لموظف. ابعت اسم المنتج أو رابطه.`
 
@@ -41,6 +43,11 @@ function rememberReply(senderId, userText, reply, productSlug) {
   const last = history[history.length - 1]
   const turns = last?.role === 'user' && last.content === userTurn.content ? history : [...history, userTurn]
   conversationHistory.set(senderId, [...turns.slice(-8), { role: 'assistant', content: reply, productSlug }])
+  if (conversationHistory.size > 500) {
+    const oldestSender = conversationHistory.keys().next().value
+    conversationHistory.delete(oldestSender)
+    conversationProducts.delete(oldestSender)
+  }
 }
 
 async function checkGeminiModels() {
@@ -64,6 +71,7 @@ async function sendMessengerText(recipientId, text) {
     const response = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ recipient: { id: recipientId }, messaging_type: 'RESPONSE', message: { text: withBrandName(text) } }),
+      signal: AbortSignal.timeout(5000),
     })
     if (!response.ok) {
       let code = ''
@@ -78,6 +86,7 @@ async function sendCommentReply(commentId, text) {
   try {
     const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(commentId)}/replies?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: withBrandName(text) }),
+      signal: AbortSignal.timeout(5000),
     })
     if (!response.ok) {
       let code = ''
@@ -93,7 +102,7 @@ async function getPostText(postId) {
     const url = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(postId)}`)
     url.searchParams.set('fields', 'message,permalink_url')
     url.searchParams.set('access_token', PAGE_ACCESS_TOKEN)
-    const response = await fetch(url)
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
     if (!response.ok) return ''
     return (await response.json()).message || ''
   } catch { return '' }
@@ -106,16 +115,16 @@ function savePostMapping(postId, text) {
   const product = urls.length && catalog.find((item) => urls.some((url) => url === item.url || url.includes(`/${item.slug}`)))
   if (!product) return
   try {
+    runtimePostMap[postId] = { slug: product.slug, url: product.url, updatedAt: new Date().toISOString() }
+    if (process.env.VERCEL) return
     fs.mkdirSync(path.dirname(POST_MAP_FILE), { recursive: true })
-    const map = getPostMap()
-    map[postId] = { slug: product.slug, url: product.url, updatedAt: new Date().toISOString() }
-    fs.writeFileSync(POST_MAP_FILE, `${JSON.stringify(map, null, 2)}\n`)
+    fs.writeFileSync(POST_MAP_FILE, `${JSON.stringify(runtimePostMap, null, 2)}\n`)
   } catch (error) { console.error(`Post mapping could not be saved: ${safeError(error)}`) }
 }
 
 async function generateSalesReply(senderId, userText, imageUrls = [], postId) {
   const history = conversationHistory.get(senderId) || []
-  const directMatch = matchProduct(userText, { postId })
+  const directMatch = matchProduct(userText, { postId, postMap: runtimePostMap })
   const intent = getProductIntent(userText)
   const previousSlug = intent && conversationProducts.get(senderId)
   const queryWords = new Set(normalizeText(userText).split(' '))
@@ -124,7 +133,10 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId) {
   const match = directMatch.item && (hasStrongReference || !previousSlug) ? directMatch : previousSlug
     ? { ...directMatch, item: getCatalog().find((item) => item.slug === previousSlug) || null }
     : directMatch
-  if (match.item) conversationProducts.set(senderId, match.item.slug)
+  if (match.item) {
+    conversationProducts.set(senderId, match.item.slug)
+    if (conversationProducts.size > 500) conversationProducts.delete(conversationProducts.keys().next().value)
+  }
   if (match.item && intent) {
     const reply = withBrandName(buildOfflineReply(userText, match, intent))
     rememberReply(senderId, userText, reply, match.item.slug)
@@ -151,7 +163,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId) {
   const currentParts = [{ text: userText || 'العميل أرسل صورة منتج، ساعد في التعرف عليه من الحقائق المتاحة فقط.' }]
   for (const imageUrl of imageUrls) {
     try {
-      const response = await fetch(imageUrl)
+      const response = await fetch(imageUrl, { signal: AbortSignal.timeout(4000) })
       if (response.ok) currentParts.push({ inlineData: { mimeType: (response.headers.get('content-type') || 'image/jpeg').split(';')[0], data: Buffer.from(await response.arrayBuffer()).toString('base64') } })
     } catch (error) { console.warn(`Image attachment unavailable (${safeError(error)}).`) }
   }
@@ -233,18 +245,40 @@ function getFallbackForSender(senderId, userText, match, intent = getProductInte
   return buildOfflineReply(userText, match, intent)
 }
 
+app.get('/', (_req, res) => res.status(200).json({ ok: true, service: 'sadoon-ai' }))
+app.get('/api/health', (_req, res) => res.status(200).json({ ok: true, service: 'sadoon-ai' }))
+
 app.get('/webhook', (req, res) => {
   if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === VERIFY_TOKEN) return res.status(200).send(req.query['hub.challenge'])
   return res.sendStatus(403)
 })
 
-app.post('/webhook', (req, res) => {
-  res.status(200).send('EVENT_RECEIVED')
-  void handleWebhook(req.body).catch((error) => console.error(`Webhook event processing failed: ${safeError(error)}`))
+app.post('/webhook', async (req, res) => {
+  let timeout
+  try {
+    await Promise.race([
+      handleWebhook(req.body),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('webhook processing timeout')), WEBHOOK_PROCESSING_TIMEOUT_MS)
+      }),
+    ])
+  } catch (error) {
+    console.error(`Webhook event processing failed or timed out (${safeError(error)}).`)
+  } finally {
+    clearTimeout(timeout)
+  }
+  if (!res.headersSent) res.status(200).send('EVENT_RECEIVED')
+})
+
+app.use((error, req, res, _next) => {
+  console.error(`Request parsing failed (${safeError(error)}).`)
+  if (req.method === 'POST' && req.path === '/webhook') return res.status(200).send('EVENT_RECEIVED')
+  return res.status(400).json({ error: 'invalid_request' })
 })
 
 async function handleWebhook(body, { dryRun = false } = {}) {
   if (body?.object !== 'page' || !Array.isArray(body.entry)) return
+  await refreshCatalog()
   let parsedEvents = 0
   for (const entry of body.entry) {
     for (const change of entry.changes || []) {
@@ -285,7 +319,7 @@ async function handleWebhook(body, { dryRun = false } = {}) {
         reply = await generateSalesReply(senderId, messageText, imageUrls, postId)
       } catch (error) {
         console.error(`AI fallback used (${safeError(error)}).`)
-        const directMatch = matchProduct(text, { postId })
+      const directMatch = matchProduct(text, { postId, postMap: runtimePostMap })
         const previousSlug = conversationProducts.get(senderId)
         const match = directMatch.item ? directMatch : { ...directMatch, item: getCatalog().find((item) => item.slug === previousSlug) || null }
         reply = withBrandName(getFallbackForSender(senderId, text, match))
@@ -326,7 +360,7 @@ function scheduleCatalogSync() {
   catalogTimer.unref?.()
 }
 
-if (require.main === module) {
+if (require.main === module && !process.env.VERCEL) {
   app.listen(PORT, () => console.log(`Sadoon AI server running on port ${PORT}`))
   void checkGeminiModels()
   scheduleCatalogSync()

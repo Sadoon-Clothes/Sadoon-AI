@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 30,
+      "includeFiles": "{catalog.json,info.json}"
+    }
+  },
+  "rewrites": [
+    { "source": "/webhook", "destination": "/api/index" },
+    { "source": "/api/health", "destination": "/api/index" },
+    { "source": "/", "destination": "/api/index" }
+  ]
+}

@@ -2,6 +2,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const ROOT = __dirname
+const CATALOG_CACHE_TTL_MS = Math.max(30_000, Number(process.env.CATALOG_CACHE_TTL_MS) || 5 * 60 * 1000)
+let catalogCache
+let catalogCacheExpiresAt = 0
+let catalogRefreshPromise
 const NORMALIZED = (value) => String(value || '')
   .toLocaleLowerCase('ar')
   .normalize('NFKD')
@@ -34,9 +38,41 @@ function loadJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback }
 }
 
+function catalogItems(data) {
+  return Array.isArray(data) ? data : Array.isArray(data?.products) ? data.products : []
+}
+
 function getCatalog() {
-  const data = loadJson(path.join(ROOT, 'catalog.json'), [])
-  return Array.isArray(data) ? data : Array.isArray(data.products) ? data.products : []
+  if (!catalogCache || Date.now() >= catalogCacheExpiresAt) {
+    catalogCache = catalogItems(loadJson(path.join(ROOT, 'catalog.json'), []))
+    catalogCacheExpiresAt = Date.now() + (process.env.CATALOG_JSON_URL ? CATALOG_CACHE_TTL_MS : Math.min(CATALOG_CACHE_TTL_MS, 60_000))
+  }
+  return catalogCache
+}
+
+async function refreshCatalog() {
+  const url = process.env.CATALOG_JSON_URL
+  if (Date.now() < catalogCacheExpiresAt) return getCatalog()
+  if (!url) return getCatalog()
+  if (catalogRefreshPromise) return catalogRefreshPromise
+  catalogRefreshPromise = (async () => {
+    try {
+      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) })
+      if (!response.ok) throw Object.assign(new Error('catalog fetch failed'), { status: response.status })
+      const items = catalogItems(await response.json())
+      if (!items.length) throw new Error('remote catalog is empty or invalid')
+      catalogCache = items
+      catalogCacheExpiresAt = Date.now() + CATALOG_CACHE_TTL_MS
+    } catch (error) {
+      if (!catalogCache) catalogCache = catalogItems(loadJson(path.join(ROOT, 'catalog.json'), []))
+      catalogCacheExpiresAt = Date.now() + Math.min(CATALOG_CACHE_TTL_MS, 30_000)
+      console.warn(`Remote catalog refresh failed (${error.status || 'request error'}); using the last local cache.`)
+    } finally {
+      catalogRefreshPromise = null
+    }
+    return catalogCache
+  })()
+  return catalogRefreshPromise
 }
 
 function getSafeInfo() {
@@ -70,4 +106,4 @@ function matchProduct(text, { postId, catalog = getCatalog(), postMap = getPostM
   return { item: candidates[0]?.item || null, candidates: candidates.slice(0, 3).map(({ item }) => item), urls }
 }
 
-module.exports = { extractUrls, getCatalog, getPostMap, getSafeInfo, matchProduct, normalizeText }
+module.exports = { extractUrls, getCatalog, getPostMap, getSafeInfo, matchProduct, normalizeText, refreshCatalog }
