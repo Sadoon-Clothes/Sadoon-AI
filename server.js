@@ -21,10 +21,18 @@ const ai = GEMINI_API_KEY ? new GoogleGenAI({
 }) : null
 const conversationHistory = new Map()
 const conversationProducts = new Map()
-const conversationStoreUrl = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
-const conversationStoreToken = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
+const conversationStores = [
+  {
+    url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL,
+    token: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN,
+  },
+  {
+    url: process.env.KV_REST_API_URL_2 || process.env.UPSTASH_REDIS_REST_URL_2,
+    token: process.env.KV_REST_API_TOKEN_2 || process.env.UPSTASH_REDIS_REST_TOKEN_2,
+  },
+].filter((store) => store.url && store.token)
 const CONVERSATION_TTL_SECONDS = 30 * 24 * 60 * 60
-if (!conversationStoreUrl || !conversationStoreToken) console.warn('Persistent conversation storage is not configured; memory will last only for the current server instance.')
+if (!conversationStores.length) console.warn('Persistent conversation storage is not configured; memory will last only for the current server instance.')
 const processedEvents = new Map()
 const postContextCache = new Map()
 const visualMatchCache = new Map()
@@ -69,11 +77,16 @@ function conversationKey(senderId) {
   return `sadoon:conversation:${crypto.createHash('sha256').update(String(senderId)).digest('hex')}`
 }
 
-async function redisCommand(command) {
-  if (!conversationStoreUrl || !conversationStoreToken) return null
-  const response = await fetch(conversationStoreUrl, {
+function primaryConversationStoreIndex(senderId) {
+  if (conversationStores.length < 2) return 0
+  const shard = Number.parseInt(crypto.createHash('sha256').update(String(senderId)).digest('hex').slice(0, 8), 16)
+  return shard % conversationStores.length
+}
+
+async function redisCommand(store, command) {
+  const response = await fetch(store.url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${conversationStoreToken}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${store.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(command),
     signal: AbortSignal.timeout(2500),
   })
@@ -84,29 +97,48 @@ async function redisCommand(command) {
 }
 
 async function loadConversation(senderId) {
-  if (!senderId || !conversationStoreUrl || !conversationStoreToken) return
-  try {
-    const stored = await redisCommand(['GET', conversationKey(senderId)])
-    if (!stored) return
-    const conversation = JSON.parse(stored)
-    if (Array.isArray(conversation.history)) conversationHistory.set(senderId, conversation.history.slice(-20))
-    if (conversation.productSlug) conversationProducts.set(senderId, conversation.productSlug)
-  } catch (error) {
-    console.warn(`Conversation history could not be loaded (${safeError(error)}).`)
-  }
+  if (!senderId || !conversationStores.length) return
+  const results = await Promise.all(conversationStores.map(async (store, storeIndex) => {
+    try {
+      const stored = await redisCommand(store, ['GET', conversationKey(senderId)])
+      if (!stored) return null
+      const conversation = JSON.parse(stored)
+      return Array.isArray(conversation.history) ? { conversation, storeIndex } : null
+    } catch (error) {
+      console.warn(`Conversation store ${storeIndex + 1} could not be read (${safeError(error)}).`)
+      return null
+    }
+  }))
+  const available = results.filter(Boolean).sort((left, right) => {
+    const timeDifference = (Number(right.conversation.updatedAt) || 0) - (Number(left.conversation.updatedAt) || 0)
+    return timeDifference || right.conversation.history.length - left.conversation.history.length
+  })
+  const latest = available[0]?.conversation
+  if (!latest) return
+  conversationHistory.set(senderId, latest.history.slice(-20))
+  if (latest.productSlug) conversationProducts.set(senderId, latest.productSlug)
 }
 
 async function persistConversation(senderId) {
-  if (!senderId || !conversationStoreUrl || !conversationStoreToken) return
+  if (!senderId || !conversationStores.length) return
   const conversation = JSON.stringify({
     history: conversationHistory.get(senderId) || [],
     productSlug: conversationProducts.get(senderId) || null,
+    updatedAt: Date.now(),
   })
-  try {
-    await redisCommand(['SET', conversationKey(senderId), conversation, 'EX', String(CONVERSATION_TTL_SECONDS)])
-  } catch (error) {
-    console.warn(`Conversation history could not be saved (${safeError(error)}).`)
+  const primaryIndex = primaryConversationStoreIndex(senderId)
+  const storeOrder = conversationStores.map((_store, index) => index)
+    .sort((left, right) => Number(right === primaryIndex) - Number(left === primaryIndex))
+  for (const storeIndex of storeOrder) {
+    try {
+      await redisCommand(conversationStores[storeIndex], ['SET', conversationKey(senderId), conversation, 'EX', String(CONVERSATION_TTL_SECONDS)])
+      if (storeIndex !== primaryIndex) console.warn(`Conversation saved to backup store ${storeIndex + 1} after the assigned store failed.`)
+      return
+    } catch (error) {
+      console.warn(`Conversation store ${storeIndex + 1} could not save this turn (${safeError(error)}).`)
+    }
   }
+  console.error('Conversation could not be saved because all configured stores failed.')
 }
 
 async function rememberReply(senderId, userText, reply, productSlug) {
