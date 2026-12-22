@@ -406,13 +406,13 @@ async function getPostContext(postId) {
   if (!postId) return { text: '', permalink: '', imageUrls: [] }
   const cached = postContextCache.get(postId)
   if (cached && Date.now() - cached.updatedAt < POST_CONTEXT_TTL_MS) return cached
-  if (!PAGE_ACCESS_TOKEN) return cached || { text: '', permalink: '', imageUrls: [] }
+  if (!PAGE_ACCESS_TOKEN) return await getPublicPostContext(postId) || cached || { text: '', permalink: '', imageUrls: [] }
   try {
     const url = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(postId)}`)
     url.searchParams.set('fields', 'message,permalink_url,attachments{media,subattachments,unshimmed_url,type}')
     url.searchParams.set('access_token', PAGE_ACCESS_TOKEN)
     const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
-    if (!response.ok) return cached || { text: '', permalink: '', imageUrls: [] }
+    if (!response.ok) throw new Error(`post fetch returned HTTP ${response.status}`)
     const post = await response.json()
     const context = {
       text: String(post.message || ''),
@@ -423,7 +423,51 @@ async function getPostContext(postId) {
     postContextCache.set(postId, context)
     if (postContextCache.size > 200) postContextCache.delete(postContextCache.keys().next().value)
     return context
-  } catch { return cached || { text: '', permalink: '', imageUrls: [] } }
+  } catch (error) {
+    console.warn(`Graph API could not read post context (${safeError(error)}); trying its public embed.`)
+    return await getPublicPostContext(postId) || cached || { text: '', permalink: '', imageUrls: [] }
+  }
+}
+
+async function getPublicPostContext(postId) {
+  try {
+    const parts = String(postId).split('_')
+    const pageId = parts.length > 1 ? parts[0] : process.env.PAGE_ID
+    const storyId = parts.length > 1 ? parts.slice(1).join('_') : String(postId)
+    if (!pageId || !storyId) return null
+    const permalink = `https://www.facebook.com/story.php?story_fbid=${encodeURIComponent(storyId)}&id=${encodeURIComponent(pageId)}`
+    const embedUrl = new URL('https://www.facebook.com/plugins/post.php')
+    embedUrl.searchParams.set('href', permalink)
+    embedUrl.searchParams.set('show_text', 'true')
+    embedUrl.searchParams.set('width', '500')
+    const response = await fetch(embedUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SadoonPostContext/1.0)', Accept: 'text/html' },
+      signal: AbortSignal.timeout(7000),
+    })
+    if (!response.ok) return null
+    const html = await response.text()
+    const postHtml = html.match(/<div\b[^>]*data-testid=["']post_message["'][^>]*>([\s\S]*?)<\/div>/i)?.[1]
+    if (!postHtml) return null
+    const decode = (value) => String(value || '')
+      .replace(/&#x([\da-f]+);?/gi, (_match, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+      .replace(/&#(\d+);?/g, (_match, code) => String.fromCodePoint(Number(code)))
+      .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"')
+      .replace(/&#039;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    const text = decode(postHtml
+      .replace(/<br\s*\/?\s*>/gi, '\n')
+      .replace(/<\/(?:p|div|li)>/gi, '\n')
+      .replace(/<[^>]*>/g, ' '))
+      .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()
+    if (!text) return null
+    const context = { text, permalink, imageUrls: [], updatedAt: Date.now() }
+    postContextCache.set(postId, context)
+    if (postContextCache.size > 200) postContextCache.delete(postContextCache.keys().next().value)
+    console.log(`Public Facebook post context read (${postId}).`)
+    return context
+  } catch (error) {
+    console.warn(`Public Facebook post embed unavailable (${safeError(error)}).`)
+    return null
+  }
 }
 
 function savePostMapping(postId, text) {
@@ -716,7 +760,7 @@ function getProductIntent(userText) {
   const availabilityMention = /متاح|متوفر|موجود|availability|available/.test(text)
   const availabilityIsAboutPhotos = photos && /(?:الصور?|صوره).{0,16}(?:متاح|متوفر|موجود)|(?:متاح|متوفر|موجود).{0,16}(?:الصور?|صوره)/.test(text)
   const intent = {
-    price: /سعر|بكام|بكم|كام|تكلف|غالي|price|cost/.test(text),
+    price: /سعر|بكام|بكم|كام|تكلف|غالي|خصم|تخفيض|price|cost|discount/.test(text),
     size: /مقاس|مقاسي|مقاسات|size/.test(text),
     weight: /وزن|وزني|وزنه|وزنها|كيلو|كجم|كغ|\bkg\b|weight/.test(text),
     height: /طولي|طولك|الطول|\bcm\b|height/.test(text),
@@ -727,7 +771,7 @@ function getProductIntent(userText) {
     link: /رابط|لينك|link|url/.test(text),
     details: /وصف|تفاصيل|خامات|خامة|مواصفات|احكي|description|details/.test(text),
     availability: availabilityMention && !availabilityIsAboutPhotos,
-    negotiation: /فاصل|افاصل|فصال|مفاصله|خصم|تخفيض|اخر سعر|السعر النهائي|سعر نهائي|نهايي|discount|negotiate|final price/.test(text),
+    negotiation: /فاصل|افاصل|فصال|مفاصله|خصم اضافي|تخفيض اضافي|اخر سعر|السعر النهائي|سعر نهائي|نهايي|negotiate|final price/.test(text),
   }
   return Object.values(intent).some(Boolean) ? intent : null
 }
@@ -1089,7 +1133,12 @@ async function handleWebhook(body, { dryRun = false } = {}) {
       if (!dryRun && commentId && senderId && senderId !== process.env.PAGE_ID) {
         let reply = FALLBACK
         try {
-          reply = await generateSalesReply(senderId, `${postText}\n${message}`, postContext.imageUrls, postId, { fullProduct: true, postDescription: postText })
+          const commentIntent = getProductIntent(message)
+          reply = await generateSalesReply(senderId, `${postText}\n${message}`, postContext.imageUrls, postId, {
+            fullProduct: !commentIntent,
+            postDescription: postText,
+            customerText: message,
+          })
         } catch (error) { console.error(`Comment AI fallback (${safeError(error)}).`) }
         await sendPrivateCommentReply(commentId, reply)
       }
