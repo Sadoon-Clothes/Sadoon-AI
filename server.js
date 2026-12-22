@@ -408,6 +408,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     return reply
   }
   if (intent && !match.item && !fullProduct && !imageUrls.length) {
+    if (intent.shipping) {
+      const reply = withBrandName(buildShippingReply())
+      await rememberReply(senderId, userText, reply)
+      return reply
+    }
     if (intent.weight || intent.height) {
       const reply = withBrandName(buildSizeGuideReply(userText, null, previousUserTexts))
       await rememberReply(senderId, userText, reply)
@@ -423,6 +428,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   if (match.item) {
     conversationProducts.set(senderId, match.item.slug)
     if (conversationProducts.size > 500) conversationProducts.delete(conversationProducts.keys().next().value)
+  }
+  if (intent?.shipping) {
+    const reply = withBrandName(buildShippingReply(match.item))
+    await rememberReply(senderId, userText, reply, match.item?.slug)
+    return reply
   }
   if (contextFollowUp && match.item) {
     const reply = withBrandName(`تمام 👌\nتقصد ${match.item.title}؟\nتحب تعرف سعره أو ألوانه أو مقاساته أو تشوف صوره؟`)
@@ -620,6 +630,7 @@ function getProductIntent(userText) {
     size: /مقاس|مقاسي|مقاسات|size/.test(text),
     weight: /وزن|وزني|وزنه|وزنها|كيلو|كجم|كغ|\bkg\b|weight/.test(text),
     height: /طولي|طولك|الطول|\bcm\b|height/.test(text),
+    shipping: /شحن|شحنه|الشحن|توصيل|توصل|دليفري|delivery|shipping|\bship\b/.test(text),
     color: /لون|الوان|color/.test(text),
     photos: /صور|صوره|الصوره|image|photo|gallery/.test(text),
     link: /رابط|لينك|link|url/.test(text),
@@ -710,6 +721,23 @@ function getProductGarmentSize(item, guideRow) {
   return ranges.some((range) => guideRow.garmentSize >= Number(range[1]) && guideRow.garmentSize <= Number(range[2]))
     ? guideRow.garmentSize
     : null
+}
+
+function buildShippingReply(item = null) {
+  const lines = [
+    '🚚 نعم، الشحن متاح لجميع محافظات مصر، ويوجد توصيل دولي.',
+    '💬 سعر الشحن يتم الاتفاق عليه مع مسؤولي الصفحة.',
+  ]
+  if (item) lines.push(`🟢 للتواصل بخصوص ${item.title}: ${getProductWhatsAppUrl(item)}`)
+  else {
+    try {
+      const directWhatsAppUrl = new URL(WHATSAPP_PURCHASE_URL)
+      directWhatsAppUrl.search = ''
+      directWhatsAppUrl.hash = ''
+      lines.push(directWhatsAppUrl.toString())
+    } catch { lines.push('https://wa.me/201149136865') }
+  }
+  return lines.join('\n')
 }
 
 function getAvailableColors(item) {
@@ -1030,4 +1058,4 @@ if (require.main === module && !process.env.VERCEL) {
   scheduleCatalogSync()
 }
 
-module.exports = { app, buildOfflineReply, buildProductSummaryReply, checkGeminiModels, generateSalesReply, handleWebhook, matchProduct, sendMessengerImages, withBrandName }
+module.exports = { app, buildOfflineReply, buildProductSummaryReply, buildShippingReply, checkGeminiModels, generateSalesReply, handleWebhook, matchProduct, sendMessengerImages, withBrandName }
