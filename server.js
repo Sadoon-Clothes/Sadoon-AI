@@ -30,7 +30,7 @@ const BRAND_NAME = 'سعدون'
 const STORE_INFO = getSafeInfo()
 const SITE_URL = process.env.SITE_URL || STORE_INFO.websiteUrl || 'https://sadoon.shop'
 const WHATSAPP_PURCHASE_URL = process.env.WHATSAPP_PURCHASE_URL || STORE_INFO.whatsappUrl || 'https://wa.me/201149136865'
-const FALLBACK = `مش قادر أحدد المنتج أو أأكد المعلومة من البيانات المتاحة. ممكن تبعت اسم المنتج أو رابطه؟\nرابط الموقع: ${SITE_URL}\nللتواصل عبر واتساب: ${WHATSAPP_PURCHASE_URL}`
+const FALLBACK = `مش قادر أحدد المنتج من البيانات المتاحة | ابعت اسم المنتج أو رابطه | رابط الموقع: ${SITE_URL} | واتساب: ${WHATSAPP_PURCHASE_URL}`
 const COLOR_CANONICAL = {
   اسود: 'black', سودا: 'black', ابيض: 'white', بيضا: 'white', احمر: 'red', حمرا: 'red', ازرق: 'blue', زرقا: 'blue',
   اخضر: 'green', خضرا: 'green', بيج: 'beige', جملي: 'camel', عنابي: 'burgundy', نبيتي: 'burgundy', خمري: 'burgundy',
@@ -98,6 +98,34 @@ async function sendMessengerText(recipientId, text) {
       console.error(`Messenger send failed (HTTP ${response.status}${code ? `, Graph code ${code}` : ''}).`)
     } else console.log('Messenger reply sent.')
   } catch (error) { console.error(`Messenger send failed: ${safeError(error)}`) }
+}
+
+async function sendMessengerImages(recipientId, imageUrls) {
+  if (!PAGE_ACCESS_TOKEN || !recipientId) return 0
+  let sent = 0
+  const urls = [...new Set(imageUrls || [])]
+  for (let offset = 0; offset < urls.length; offset += 10) {
+    const batch = urls.slice(offset, offset + 10)
+    try {
+      const response = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient: { id: recipientId },
+          messaging_type: 'RESPONSE',
+          message: { attachments: batch.map((url) => ({ type: 'image', payload: { url } })) },
+        }),
+        signal: AbortSignal.timeout(5000),
+      })
+      if (!response.ok) {
+        let code = ''
+        try { code = (await response.json()).error?.code || '' } catch {}
+        console.error(`Messenger image send failed (HTTP ${response.status}${code ? `, Graph code ${code}` : ''}).`)
+      } else sent += batch.length
+    } catch (error) { console.error(`Messenger image send failed (${safeError(error)}).`) }
+  }
+  console.log(`Messenger product images sent: ${sent}/${urls.length}.`)
+  return sent
 }
 
 async function sendPrivateCommentReply(commentId, text) {
@@ -203,7 +231,7 @@ function savePostMapping(postId, text) {
 async function generateSalesReply(senderId, userText, imageUrls = [], postId, { fullProduct = false, postDescription = '', attachmentProduct = false } = {}) {
   const history = conversationHistory.get(senderId) || []
   if (!fullProduct && isGreeting(userText)) {
-    const reply = withBrandName('أهلاً بيك 👋 تحب أساعدك في إيه؟ ابعت اسم المنتج أو اسألني عن سعره وألوانه ومقاساته.')
+    const reply = withBrandName('أهلاً بيك 👋 | تحب أساعدك في إيه؟ | ابعت اسم المنتج أو اسألني عن سعره وألوانه ومقاساته.')
     rememberReply(senderId, userText, reply)
     return reply
   }
@@ -243,8 +271,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     rememberReply(senderId, userText, reply)
     return reply
   }
-  if (intent && !match.item && !fullProduct) {
-    const reply = withBrandName('تقصد أنهي منتج؟ ابعت اسمه أو رابطه، وأنا أقولك التفاصيل المسجلة عنه.')
+  if (intent && !match.item && !fullProduct && !imageUrls.length) {
+    const clarification = intent.photos
+      ? 'تقصد صور أنهي منتج؟ ابعت اسمه أو رابطه | هبعتلك كل الصور المتاحة له'
+      : 'تقصد أنهي منتج؟ ابعت اسمه أو رابطه | وأنا أقولك التفاصيل المسجلة عنه'
+    const reply = withBrandName(clarification)
     rememberReply(senderId, userText, reply)
     return reply
   }
@@ -254,15 +285,23 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   }
   if (intent?.negotiation) {
     const item = match.item
-    const currency = item?.currency === 'EGP' ? 'جنيه' : item?.currency || 'جنيه'
-    const price = item ? ` السعر المسجل للمنتج ${item.title} هو ${Number(item.price) || 0} ${currency}.` : ''
-    const link = item?.url ? ` رابط المنتج: ${item.url}` : ''
-    const reply = withBrandName(`${price} بخصوص السعر النهائي أو الفصال، سوف يتم تحويلك إلى أحد ممثلي الصفحة، انتظر الرد قريباً.${link}`.trim())
+    const price = item ? `السعر المسجل: ${getPriceText(item)}` : ''
+    const link = item?.url ? `رابط المنتج: ${item.url}` : ''
+    const whatsapp = item ? `واتساب: ${getProductWhatsAppUrl(item)}` : ''
+    const reply = withBrandName([price, 'بخصوص السعر النهائي أو الفصال، سوف يتم تحويلك إلى أحد ممثلي الصفحة، انتظر الرد قريباً', link, whatsapp].filter(Boolean).join(' | '))
     rememberReply(senderId, userText, reply, item?.slug)
     return reply
   }
   if (fullProduct && match.item) {
     const reply = withBrandName(buildProductSummaryReply(match.item, postDescription))
+    rememberReply(senderId, userText, reply, match.item.slug)
+    return reply
+  }
+  if (intent?.photos && match.item) {
+    const photoCount = (match.item.images || []).length
+    const reply = withBrandName(photoCount
+      ? `حاضر، هبعتلك كل الصور المتاحة لـ ${match.item.title} (${photoCount} صور) | السعر: ${getPriceText(match.item)} | رابط المنتج: ${match.item.url} | واتساب: ${getProductWhatsAppUrl(match.item)}`
+      : `مش موجود صور إضافية مسجلة للمنتج حاليًا | ${match.item.title} | رابط المنتج: ${match.item.url} | واتساب: ${getProductWhatsAppUrl(match.item)}`)
     rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
@@ -281,7 +320,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   }
   const facts = {
     matchedProducts: (match.candidates.length ? match.candidates : imageUrls.length ? getCatalog().slice(0, 30) : [])
-      .map(({ colorOptions, ...product }) => product),
+      .map(({ colorOptions, ...product }) => ({ ...product, displayPrice: getPriceText(product), whatsappUrl: getProductWhatsAppUrl(product) })),
     info: getSafeInfo(),
     websiteUrl: SITE_URL,
     whatsappPurchaseUrl: WHATSAPP_PURCHASE_URL,
@@ -291,7 +330,8 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     'ما تبدأش كل إجابة بترحيب. رحّب بس لما العميل يسلّم أو في أول رسالة، وما تكررش رسالة الترحيب بعد كده.',
     'افهم العامية المصرية واختلافات الكتابة، ومنها إضافة أو حذف ال التعريف والواو واختلاف حرف بسيط. اربط أسئلة المتابعة القصيرة بآخر منتج واضح في المحادثة. لو العميل طلب رابط منتج وذكر اسمه، ابعت رابط ذلك المنتج مباشرة من البيانات.',
     'لو العميل بعت صورة منتج، قارنها بصور المنتجات المرجعية المرفقة وابحث في الكتالوج عن نفس القطعة. لو التطابق واضح، رد بشكل طبيعي باسم المنتج وسعره وألوانه ومقاساته ورابطه، واسأل سؤال متابعة بسيط. لو مش واثق، قول إنك مش قادر تحدده من الصورة واطلب صورة أوضح أو اسم المنتج. ما تخمنش منتجاً لمجرد إنه قريب في الشكل.',
-    'لما يسأل عن السعر اذكر السعر فقط مع رابط المنتج. لما يسأل عن الألوان أو المقاس اذكر الخيارات المسجلة وأكد بوضوح إذا كان اختياره غير متوفر. لو طلب تفاصيل أو وصف، استخدم الوصف المسجل فقط ثم أضف رابط المنتج.',
+    'لما يسأل عن السعر اذكر السعر المسجل ورابط المنتج وواتساب. لما يسأل عن الألوان أو المقاس اذكر الخيارات المسجلة وأكد بوضوح إذا كان اختياره غير متوفر. لو طلب تفاصيل أو وصف، استخدم الوصف المسجل فقط ثم أضف رابط المنتج وواتساب.',
+    'نسق الإجابة بفواصل واضحة باستخدام الرمز | بين كل معلومة. عند ذكر منتج، أرفق رابط المنتج ورابط واتساب الخاص بطلبه من الحقائق. إذا كان عليه خصم وكان السعر الأصلي معروفاً، اكتب السعر الحالي بدل الأصلي ثم نسبة الخصم بين قوسين.',
     'كلما ذكرت منتجاً في الرد، اذكر سعره المسجل أيضاً، حتى لو كان السؤال عن الرابط أو اللون أو المقاس. لو العميل بيسأل عن السعر النهائي أو عايز يفاصل، اذكر السعر المسجل إن عرفت المنتج ثم قل: سوف يتم تحويلك إلى أحد ممثلي الصفحة، انتظر الرد قريباً.',
     'في التعليقات على منشورات المنتجات، أعطِ بطاقة كاملة: وصف المنتج المتاح، السعر، الألوان، المقاسات، رابط المنتج، ورابط الشراء عبر واتساب. عند وجود صور مرجعية من الموقع، الصورة الأولى صورة العميل أو المنشور، ثم صور المنتجات المرجعية المسمّاة باسمها؛ قارنها بصرياً ولا تخمّن إذا لم تتأكد.',
     `لو مش قادر تجاوب من بيانات الموقع أو تتعرف على الصورة بثقة، لا تخمّن؛ استخدم رسالة المتابعة دي كما هي: ${FALLBACK}`,
@@ -432,6 +472,7 @@ function getProductIntent(userText) {
     price: /سعر|بكام|بكم|كام|تكلف|غالي|price|cost/.test(text),
     size: /مقاس|مقاسي|مقاسات|size/.test(text),
     color: /لون|الوان|color/.test(text),
+    photos: /صور|صوره|الصوره|image|photo|gallery/.test(text),
     link: /رابط|لينك|link|url/.test(text),
     details: /وصف|تفاصيل|خامات|خامة|مواصفات|احكي|description|details/.test(text),
     availability: /متاح|متوفر|موجود|availability|available/.test(text),
@@ -452,6 +493,27 @@ function getAvailableColors(item) {
   return [...new Map(values.map((value) => [normalizeText(value), value])).values()]
 }
 
+function getPriceText(item, sizeKey) {
+  const current = Number(sizeKey ? item.sizePrices?.[sizeKey] || item.price : item.price) || 0
+  let original = Number(sizeKey ? item.sizeOriginalPrices?.[sizeKey] : item.originalPrice) || 0
+  const discount = Number(sizeKey ? item.sizeDiscounts?.[sizeKey] : item.discount) || 0
+  if (original <= current && discount > 0 && discount < 100) original = Math.round(current / (1 - discount / 100))
+  const currency = item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'
+  if (original > current) {
+    const percent = discount || Math.round((original - current) / original * 100)
+    return `${current} ${currency} بدل ${original} ${currency} (خصم ${percent}%)`
+  }
+  return `${current} ${currency}`
+}
+
+function getProductWhatsAppUrl(item) {
+  let url
+  try { url = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
+  catch { url = new URL('https://wa.me/201149136865') }
+  url.searchParams.set('text', `عاوز اطلب\nاسم المنتج: ${item.title}\nرقم المنتج: ${item.id}\nرابط المنتج: ${item.url}`)
+  return url.toString()
+}
+
 function parseVisualMatch(text, catalog) {
   const json = String(text || '').match(/\{[\s\S]*\}/)?.[0]
   if (!json) return null
@@ -468,41 +530,34 @@ function parseVisualMatch(text, catalog) {
 
 function buildImageMatchReply(item) {
   if (!item) return 'الصورة وصلت، لكن مش لاقي قطعة مطابقة لها ضمن المنتجات الموجودة حاليًا في الموقع.'
-  const currency = item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'
   const colors = getAvailableColors(item)
   const sizes = [...new Set(item.sizes || [])]
-  return `أيوه، لقيت المنتج: ${item.title}. سعره ${Number(item.price) || 0} ${currency}. الألوان المتاحة: ${colors.length ? colors.join('، ') : 'مش موضحة في البيانات'}. المقاسات: ${sizes.length ? sizes.join('، ') : 'مش موضحة في البيانات'}. رابط المنتج: ${item.url}`
+  return `أيوه، لقيت المنتج: ${item.title} | السعر: ${getPriceText(item)} | الألوان: ${colors.length ? colors.join('، ') : 'مش موضحة في البيانات'} | المقاسات: ${sizes.length ? sizes.join('، ') : 'مش موضحة في البيانات'} | رابط المنتج: ${item.url} | واتساب: ${getProductWhatsAppUrl(item)}`
 }
 
 function buildProductSummaryReply(item, postDescription = '') {
-  const currency = item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'
-  const price = Number(item.price) || 0
   const colors = getAvailableColors(item)
   const sizes = [...new Set(item.sizes || [])]
   const postedDescription = String(postDescription || '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim()
   const description = String(item.description || item.details || item.summary || postedDescription).trim()
-  let purchaseUrl
-  try { purchaseUrl = new URL(WHATSAPP_PURCHASE_URL) } catch { purchaseUrl = new URL('https://wa.me/201149136865') }
-  purchaseUrl.searchParams.set('text', `عايز أطلب ${item.title} ${item.url}`)
   const lines = [item.title]
   if (description && normalizeText(description) !== normalizeText(item.title)) lines.push(`الوصف: ${description}`)
   else lines.push('الوصف التفصيلي غير متوفر في بيانات المنتج الحالية.')
-  lines.push(`السعر: ${price} ${currency}.`)
+  lines.push(`السعر: ${getPriceText(item)}.`)
   lines.push(`الألوان المتاحة: ${colors.length ? colors.join('، ') : 'أسماء الألوان غير موضحة في بيانات الموقع'}.`)
-  lines.push(`المقاسات المتاحة: ${sizes.length ? sizes.map((size) => `${size} (${Number(item.sizePrices?.[size]) || price} ${currency})`).join('، ') : 'غير موضحة في بيانات الموقع'}.`)
+  lines.push(`المقاسات المتاحة: ${sizes.length ? sizes.map((size) => `${size} (${getPriceText(item, size)})`).join('، ') : 'غير موضحة في بيانات الموقع'}.`)
   lines.push(`رابط المنتج: ${item.url}`)
-  lines.push(`للطلب عبر واتساب: ${purchaseUrl.toString()}`)
-  return lines.join('\n')
+  lines.push(`واتساب: ${getProductWhatsAppUrl(item)}`)
+  return lines.join(' | ')
 }
 
 function buildOfflineReply(userText, match = matchProduct(userText), intent = getProductIntent(userText)) {
   const item = match.item
   if (item && intent) {
     if (intent.link && !intent.price && !intent.color && !intent.size && !intent.details && !intent.availability) {
-      return `${item.title}: السعر ${Number(item.price) || 0} ${item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'}. رابط المنتج: ${item.url}`
+      return `${item.title} | السعر: ${getPriceText(item)} | رابط المنتج: ${item.url} | واتساب: ${getProductWhatsAppUrl(item)}`
     }
-    const currency = item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'
-    const basePrice = Number(item.price) || 0
+    const basePrice = getPriceText(item)
     const availableSizes = item.sizes || []
     const availableColors = getAvailableColors(item)
     const normalizedQuery = normalizeText(userText)
@@ -520,7 +575,7 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
     const requestedColor = knownColors.find((color) => new RegExp(`(^| )${color}(?= |$)`, 'i').test(normalizedQuery))
       || (normalizedQuery.match(/(?:لون|اللون) ([\p{L}]+)/u) || [])[1]
     const requestedColorOption = requestedColor && availableColors.find((color) => normalizeText(color).split(' ').some((word) => (COLOR_CANONICAL[word] || word) === requestedColor))
-    const priceFor = (size) => Number(item.sizePrices?.[size] || item.price) || 0
+    const priceFor = (size) => getPriceText(item, size)
     const details = []
     if (intent.size) {
       if (requestedSizeOption) details.push(`المقاس ${requestedSizeOption} متاح.`)
@@ -532,19 +587,19 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
       else if (requestedColor) details.push(`اللون المطلوب مش ظاهر ضمن المتاح${availableColors.length ? ` (${availableColors.join('، ')})` : ''}.`)
       else details.push(availableColors.length ? `الألوان المتاحة: ${availableColors.join('، ')}.` : 'تفاصيل الألوان مش ظاهرة في بيانات المتجر الحالية.')
     }
-    if (intent.size && requestedSizeOption) details.push(`سعر المقاس ${requestedSizeOption}: ${priceFor(requestedSizeOption)} ${currency}.`)
-    else if (intent.price || intent.color || intent.size) details.push(`السعر ${basePrice} ${currency}.`)
+    if (intent.size && requestedSizeOption) details.push(`سعر المقاس ${requestedSizeOption}: ${priceFor(requestedSizeOption)}.`)
+    else if (intent.price || intent.color || intent.size) details.push(`السعر: ${basePrice}.`)
     if (intent.availability) details.push(availableSizes.length || availableColors.length ? 'المنتج متاح حسب الخيارات الموضحة.' : 'حالة التوفر الحالية مش موضحة في بيانات المتجر.')
     if (intent.details) {
       const description = item.description || item.details || item.summary
       details.push(description ? `وصف المنتج: ${description}` : 'وصف إضافي للمنتج مش موجود في بيانات الموقع الحالية.')
-      if (availableSizes.length) details.push(`المقاسات: ${availableSizes.map((size) => `${size} (${priceFor(size)} ${currency})`).join('، ')}.`)
+      if (availableSizes.length) details.push(`المقاسات: ${availableSizes.map((size) => `${size} (${priceFor(size)})`).join('، ')}.`)
       if (availableColors.length) details.push(`الألوان المتاحة: ${availableColors.join('، ')}.`)
-      if (!intent.price && !intent.size && !intent.color) details.push(`السعر ${basePrice} ${currency}.`)
+      if (!intent.price && !intent.size && !intent.color) details.push(`السعر: ${basePrice}.`)
     }
-    return `${item.title}: ${details.join(' ')} رابط المنتج: ${item.url}`
+    return `${item.title} | ${details.join(' | ')} | رابط المنتج: ${item.url} | واتساب: ${getProductWhatsAppUrl(item)}`
   }
-  if (item) return `لقيت المنتج الأقرب لطلبك: ${item.title}. السعر ${Number(item.price) || 0} ${item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'}. التفاصيل هنا: ${item.url}.`
+  if (item) return `لقيت المنتج الأقرب لطلبك: ${item.title} | السعر: ${getPriceText(item)} | رابط المنتج: ${item.url} | واتساب: ${getProductWhatsAppUrl(item)}`
   return FALLBACK
 }
 
@@ -662,6 +717,11 @@ async function handleWebhook(body, { dryRun = false } = {}) {
         rememberReply(senderId, text, reply, match.item?.slug)
       }
       await sendMessengerText(senderId, reply)
+      if (getProductIntent(text)?.photos) {
+        const productSlug = conversationProducts.get(senderId)
+        const product = getCatalog().find((item) => item.slug === productSlug)
+        if (product?.images?.length) await sendMessengerImages(senderId, product.images)
+      }
     }
   }
   return { parsedEvents }

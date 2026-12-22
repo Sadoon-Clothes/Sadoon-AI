@@ -47,6 +47,9 @@ function normalize(product, updatedAt, translations = {}) {
     const secondName = details.secondNameAr || details.secondNameEn || details.secondHex
     return { id, name: secondName ? `${name} + ${secondName}` : name, rainbow: details.rainbow === true || details.rainbow === 'true' }
   })
+  const price = Number(product.price) || Math.min(...Object.values(sizePrices).map(Number).filter((value) => Number.isFinite(value) && value > 0)) || 0
+  const originalPrice = Number(product.originalPrice || product.compareAtPrice || product.oldPrice) || 0
+  const sizeOriginalPrices = product.sizeOriginalPrices && typeof product.sizeOriginalPrices === 'object' ? product.sizeOriginalPrices : {}
   let url = product.url || `https://sadoon.shop/product/${encodeURIComponent(slug)}`
   try {
     const parsed = new URL(url, 'https://sadoon.shop')
@@ -59,12 +62,16 @@ function normalize(product, updatedAt, translations = {}) {
     url,
     title: text(translatedTitle || product.name || product.title || slug),
     description: descriptionText(product.description || product.shortDescription || product.longDescription || product.details || product.summary || product.specifications || translations?.ar?.products?.[slug]?.description || ''),
-    price: Number(product.price) || Math.min(...Object.values(sizePrices).map(Number).filter((price) => Number.isFinite(price) && price > 0)) || 0,
+    price,
+    originalPrice,
+    discount: Number(product.discount) || (originalPrice > price && price > 0 ? Math.round((originalPrice - price) / originalPrice * 100) : 0),
     currency: text(product.currency || 'EGP'),
     colors: colorOptions.map((color) => color.name).filter(Boolean),
     colorOptions,
     sizes: (Array.isArray(product.sizes) ? product.sizes : Array.isArray(product.variants?.sizes) ? product.variants.sizes : []).map((size) => text(size.name || size)).filter(Boolean),
     sizePrices,
+    sizeOriginalPrices,
+    whatsappUrl: text(product.whatsappUrl || product.whatsAppUrl || ''),
     images: images.map((image) => typeof image === 'string' ? image : image.url || image.src).filter(Boolean),
     updatedAt,
   }

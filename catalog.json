@@ -6,6 +6,8 @@
     "title": "ثوب العربي كود رواسي",
     "description": "ثوب شتوي خامة أسلب",
     "price": 1700,
+    "originalPrice": 0,
+    "discount": 0,
     "currency": "EGP",
     "colors": [
       "كل الألوان",
@@ -29,12 +31,14 @@
     "sizePrices": {
       "56 - 62": 1700
     },
+    "sizeOriginalPrices": {},
+    "whatsappUrl": "",
     "images": [
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797510786245-h53t17.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516341174-6b5we5.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516373844-6zcp99.webp"
     ],
-    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "updatedAt": "2026-12-22T13:59:54.456Z",
     "imageFiles": [
       {
         "path": "images/h6zpahezf3/01.webp",
@@ -57,6 +61,8 @@
     "title": "ثوب العربي كود الجمال",
     "description": "ثوب شتوي خامة جوخ",
     "price": 1700,
+    "originalPrice": 0,
+    "discount": 0,
     "currency": "EGP",
     "colors": [
       "رمادي",
@@ -92,13 +98,15 @@
     "sizePrices": {
       "56-64 M_ 2x": 1700
     },
+    "sizeOriginalPrices": {},
+    "whatsappUrl": "",
     "images": [
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797515958960-fj0l4l.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516052733-umw5wt.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797527065344-xalnh8.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516063271-8fka8m.webp"
     ],
-    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "updatedAt": "2026-12-22T13:59:54.456Z",
     "imageFiles": [
       {
         "path": "images/yswwuc6y3e/01.webp",
@@ -124,7 +132,9 @@
     "url": "https://sadoon.shop/product/wz223pj9s4",
     "title": "ثوب عرباوي بالسروال",
     "description": "ثوب خريفي و شتوي خامة قطن",
-    "price": 2000,
+    "price": 1800,
+    "originalPrice": 2000,
+    "discount": 10,
     "currency": "EGP",
     "colors": [
       "كل الألوان"
@@ -142,11 +152,13 @@
     "sizePrices": {
       "56_62 L_XL": 2000
     },
+    "sizeOriginalPrices": {},
+    "whatsappUrl": "",
     "images": [
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517118447-rgc0z7.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp"
     ],
-    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "updatedAt": "2026-12-22T13:59:54.456Z",
     "imageFiles": [
       {
         "path": "images/wz223pj9s4/01.webp",
@@ -165,6 +177,8 @@
     "title": "موديل قطري مبطن قطيفه",
     "description": "ثوب شتوي خامة أسلب مبطن قطيفة مقاسات من 56 ل 62 M_2X",
     "price": 1800,
+    "originalPrice": 0,
+    "discount": 0,
     "currency": "EGP",
     "colors": [
       "عنابي",
@@ -188,11 +202,13 @@
     "sizePrices": {
       "56-62   M_2X": 1800
     },
+    "sizeOriginalPrices": {},
+    "whatsappUrl": "",
     "images": [
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592611650-24g3jx.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592639044-pckyo4.webp"
     ],
-    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "updatedAt": "2026-12-22T13:59:54.456Z",
     "imageFiles": [
       {
         "path": "images/g7saw973sy/01.webp",
@@ -211,6 +227,8 @@
     "title": "موديل قطري مبطن قطيفة",
     "description": "",
     "price": 1800,
+    "originalPrice": 0,
+    "discount": 0,
     "currency": "EGP",
     "colors": [
       "عنابي"
@@ -228,8 +246,10 @@
     "sizePrices": {
       "M_2X 56-62": 1800
     },
+    "sizeOriginalPrices": {},
+    "whatsappUrl": "",
     "images": [],
-    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "updatedAt": "2026-12-22T13:59:54.456Z",
     "imageFiles": []
   }
 ]
