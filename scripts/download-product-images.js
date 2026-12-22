@@ -1,5 +1,6 @@
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const sharp = require('sharp')
 
 const ROOT = path.resolve(__dirname, '..')
 const IMAGE_ROOT = path.join(ROOT, 'images')
@@ -15,6 +16,46 @@ function safeSlug(slug) {
 
 async function readJson(file, fallback) {
   try { return JSON.parse(await fs.readFile(file, 'utf8')) } catch { return fallback }
+}
+
+function escapeSvg(value) {
+  return String(value || '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character])
+}
+
+async function createReferenceSheets(products) {
+  const items = products.filter((product) => product.imageFiles?.length)
+  const sheetsDirectory = IMAGE_ROOT
+  const tileWidth = 360
+  const tileHeight = 440
+  const totalSheets = Math.ceil(items.length / 4)
+  const existing = await fs.readdir(sheetsDirectory).catch(() => [])
+  for (const name of existing) {
+    const index = /^catalog-reference-(\d+)\.webp$/.exec(name)
+    if (index && Number(index[1]) > totalSheets) await fs.unlink(path.join(sheetsDirectory, name))
+  }
+  for (let offset = 0, sheetIndex = 0; offset < items.length; offset += 4, sheetIndex += 1) {
+    const group = items.slice(offset, offset + 4)
+    const rows = Math.ceil(group.length / 2)
+    const width = tileWidth * 2
+    const height = tileHeight * rows
+    const composites = []
+    for (const [index, product] of group.entries()) {
+      const x = (index % 2) * tileWidth
+      const y = Math.floor(index / 2) * tileHeight
+      const image = await sharp(path.join(ROOT, product.imageFiles[0].path))
+        .resize(tileWidth - 20, 350, { fit: 'contain', background: '#f5f5f5' })
+        .webp({ quality: 78 })
+        .toBuffer()
+      const label = Buffer.from(`<svg width="${tileWidth}" height="80" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#fff"/><text x="180" y="30" text-anchor="middle" direction="rtl" font-family="Arial,sans-serif" font-size="17" fill="#111">${escapeSvg(product.title)}</text><text x="180" y="58" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#555">${escapeSvg(product.slug)}</text></svg>`)
+      composites.push({ input: image, left: x + 10, top: y })
+      composites.push({ input: label, left: x, top: y + 360 })
+    }
+    const output = path.join(sheetsDirectory, `catalog-reference-${String(sheetIndex + 1).padStart(2, '0')}.webp`)
+    await sharp({ create: { width, height, channels: 3, background: '#f5f5f5' } })
+      .composite(composites)
+      .webp({ quality: 78 })
+      .toFile(output)
+  }
 }
 
 async function downloadCatalogImages(products) {
@@ -56,6 +97,7 @@ async function downloadCatalogImages(products) {
     await fs.mkdir(directory, { recursive: true })
     await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
   }
+  await createReferenceSheets(products)
   return products
 }
 

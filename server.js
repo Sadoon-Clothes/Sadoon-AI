@@ -16,7 +16,7 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
 const MODEL_CANDIDATES = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))]
 const ai = GEMINI_API_KEY ? new GoogleGenAI({
   apiKey: GEMINI_API_KEY,
-  httpOptions: { timeout: 8000, retryOptions: { attempts: 2, initialDelay: 0.5, maxDelay: 1.5, expBase: 2, jitter: 0.5 } },
+  httpOptions: { timeout: 12_000, retryOptions: { attempts: 1 } },
 }) : null
 const conversationHistory = new Map()
 const conversationProducts = new Map()
@@ -46,7 +46,10 @@ function withBrandName(text) {
 
 function safeError(error) {
   const status = error?.status || error?.code
-  return status ? `API status ${status}` : 'API request failed'
+  let detail = String(error?.message || '')
+  try { detail = JSON.parse(detail)?.error?.message || detail } catch {}
+  detail = detail.replace(/AIza[\w-]+/g, '[redacted]').replace(/\s+/g, ' ').slice(0, 220)
+  return status ? `API status ${status}${detail ? `: ${detail}` : ''}` : 'API request failed'
 }
 
 function isGeminiQuotaError(error) {
@@ -318,38 +321,23 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   }
   let visualCandidates = []
   if (userImageLoaded && !match.item) {
-    const referenceProducts = getCatalog().filter((product) => product.images?.length).slice(0, 40)
-    visualCandidates = referenceProducts
-    const referenceImages = referenceProducts.flatMap((product) => {
-      const localImages = (product.imageFiles || []).slice(0, 2).map((file, index) => ({ product, index, file }))
-      if (localImages.length) return localImages
-      return (product.images || []).slice(0, 2).map((url, index) => ({ product, index, url }))
-    })
-    const referenceParts = await Promise.all(referenceImages.map(async ({ product, index, file, url }) => {
-      try {
-        let bytes
-        let contentType
-        if (file?.path) {
-          const imageRoot = path.resolve(__dirname, 'images') + path.sep
-          const localPath = path.resolve(__dirname, file.path)
-          if (!localPath.startsWith(imageRoot)) return null
-          bytes = fs.readFileSync(localPath)
-          contentType = file.mimeType
-        } else {
-          const response = await fetch(url, { signal: AbortSignal.timeout(2500) })
-          contentType = (response.headers.get('content-type') || '').split(';')[0]
-          const length = Number(response.headers.get('content-length')) || 0
-          if (!response.ok || !contentType.startsWith('image/') || length > 750_000) return null
-          bytes = Buffer.from(await response.arrayBuffer())
-        }
-        if (!contentType?.startsWith('image/') || !bytes.length || bytes.length > 750_000) return null
-        return [
-          { text: `صورة مرجعية محلية رقم ${index + 1} من كتالوج الموقع للمنتج: ${product.title} (معرّف ${product.slug}) — ${product.url}` },
-          { inlineData: { mimeType: contentType, data: bytes.toString('base64') } },
-        ]
-      } catch { return null }
-    }))
-    currentParts.push(...referenceParts.filter(Boolean).flat())
+    visualCandidates = getCatalog().filter((product) => product.imageFiles?.length).slice(0, 40)
+    const imageRoot = path.resolve(__dirname, 'images') + path.sep
+    const sheets = fs.readdirSync(path.resolve(__dirname, 'images'))
+      .filter((name) => /^catalog-reference-\d+\.webp$/.test(name))
+      .sort()
+      .slice(0, Math.ceil(visualCandidates.length / 4))
+    for (const [index, filename] of sheets.entries()) {
+      const localPath = path.resolve(__dirname, 'images', filename)
+      if (!localPath.startsWith(imageRoot)) continue
+      const bytes = fs.readFileSync(localPath)
+      if (!bytes.length || bytes.length > 750_000) continue
+      const productsOnSheet = visualCandidates.slice(index * 4, (index + 1) * 4)
+      currentParts.push(
+        { text: `لوحة صور مرجعية ${index + 1}. كل مربع فيها عليه اسم ومعرّف المنتج: ${productsOnSheet.map((product) => `${product.title} (${product.slug})`).join('، ')}` },
+        { inlineData: { mimeType: 'image/webp', data: bytes.toString('base64') } },
+      )
+    }
   }
   if (imageUrls.length && !match.item) {
     const candidateSummary = visualCandidates.map(({ slug, title }) => ({ slug, title }))
@@ -383,7 +371,6 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       } catch (error) {
         visionError = error
         console.warn(`Product image matching request failed (${safeError(error)}).`)
-        if (isGeminiQuotaError(error)) break
       }
     }
     if (!visionResult) {
@@ -472,7 +459,8 @@ function parseVisualMatch(text, catalog) {
     const result = JSON.parse(json)
     const confidence = Number(result.confidence)
     if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) return null
-    const slug = result.slug == null ? null : String(result.slug)
+    const rawSlug = result.slug ?? result.product_slug ?? result.productSlug ?? null
+    const slug = rawSlug == null ? null : String(rawSlug)
     if (slug && !catalog.some((product) => product.slug === slug)) return null
     return { slug, confidence }
   } catch { return null }
