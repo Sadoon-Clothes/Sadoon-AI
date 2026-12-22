@@ -118,9 +118,13 @@ function extractPostImages(attachments, output = []) {
 function extractAttachmentContext(attachments = []) {
   const urls = []
   const labels = []
+  const imageUrls = []
   const visit = (value, key = '') => {
     if (typeof value === 'string') {
-      if (/^https?:\/\//i.test(value)) urls.push(value)
+      if (/^https?:\/\//i.test(value)) {
+        urls.push(value)
+        if (/image|photo|thumbnail|media/i.test(key)) imageUrls.push(value)
+      }
       else if (/^(?:title|subtitle|description|name|text)$/i.test(key) && value.trim()) labels.push(value.trim())
       return
     }
@@ -128,7 +132,16 @@ function extractAttachmentContext(attachments = []) {
     if (value && typeof value === 'object') for (const [childKey, child] of Object.entries(value)) visit(child, childKey)
   }
   visit(attachments)
-  return { urls: [...new Set(urls)], labels: [...new Set(labels)] }
+  return { urls: [...new Set(urls)], labels: [...new Set(labels)], imageUrls: [...new Set(imageUrls)] }
+}
+
+function isTrustedImageUrl(value) {
+  try {
+    const host = new URL(value).hostname.toLowerCase()
+    return host === 'clothes-backend-three.vercel.app'
+      || host === 'fbcdn.net' || host.endsWith('.fbcdn.net')
+      || host === 'fbsbx.com' || host.endsWith('.fbsbx.com')
+  } catch { return false }
 }
 
 function imageIdentity(value) {
@@ -513,9 +526,10 @@ async function handleWebhook(body, { dryRun = false } = {}) {
       if (event.postback?.payload === 'WELCOME_MESSAGE') continue
       const text = event.message?.text || event.message?.quick_reply?.payload || event.postback?.title || ''
       const attachments = event.message?.attachments || []
-      const imageUrls = attachments.filter((attachment) => attachment.type === 'image' && attachment.payload?.url).map((attachment) => attachment.payload.url)
       const attachmentContext = extractAttachmentContext(attachments)
       const attachmentUrls = attachmentContext.urls
+      const typedImageUrls = attachments.filter((attachment) => attachment.type === 'image' && attachment.payload?.url).map((attachment) => attachment.payload.url)
+      const imageUrls = [...new Set([...typedImageUrls, ...attachmentContext.imageUrls, ...attachmentUrls.filter(isTrustedImageUrl)])]
       const hasAttachments = attachments.length > 0
       if (!text && !imageUrls.length && !hasAttachments && !event.postback) continue
       console.log('Incoming Messenger event:', {
@@ -526,6 +540,7 @@ async function handleWebhook(body, { dryRun = false } = {}) {
         includesStoreUrl: attachmentUrls.some((url) => { try { return new URL(url).hostname === 'sadoon.shop' || new URL(url).hostname.endsWith('.sadoon.shop') } catch { return false } }),
         matchedCatalogSlug: matchProduct([...attachmentContext.labels, ...attachmentUrls].join('\n'), { postMap: {} }).item?.slug || null,
         imageCount: imageUrls.length,
+        visionConfigured: Boolean(ai),
         hasPostback: Boolean(event.postback),
       })
       if (dryRun) continue
