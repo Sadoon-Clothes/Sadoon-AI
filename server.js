@@ -608,10 +608,12 @@ function buildSizeGuideReply(userText, item = null) {
       lines.push(`📏 مش لاقي مقاس مطابق في الدليل لأقرب طول ${recommendation?.row.heightCm} سم ووزن ${weightKg} كجم. الأفضل مراجعة المتجر للتأكيد.`)
     } else {
       lines.push(`📏 حسب دليل سعدون، أقرب صف لطول ${heightCm} سم هو ${recommendation.row.heightCm} سم، والوزن ${weightKg} كجم يناسبه مقاس ${recommendation.match.size}.`)
-      if (item) lines.push(`ℹ️ المقاسات المسجلة للمنتج: ${(item.sizes || []).join('، ') || 'مش موضحة'}. تأكد من المقاس المتاح على صفحة المنتج.`)
+      if (item) {
+        lines.push(`ℹ️ المقاسات المسجلة للمنتج: ${(item.sizes || []).join('، ') || 'مش موضحة'}. تأكد من المقاس المتاح على صفحة المنتج.`)
+        lines.push(`💰 السعر: ${getPriceText(item)}`, `🔗 رابط المنتج: ${item.url}`, '', `🟢 للطلب بمقاس ${recommendation.match.size}: ${getProductWhatsAppUrl(item, recommendation.match.size)}`)
+      }
     }
   }
-  if (item) lines.push(`💰 السعر: ${getPriceText(item)}`, `🔗 رابط المنتج: ${item.url}`, '', `🟢 واتساب: ${getProductWhatsAppUrl(item)}`)
   return lines.join('\n')
 }
 
@@ -636,11 +638,12 @@ function getPriceText(item, sizeKey) {
   return `${current} ${currency}`
 }
 
-function getProductWhatsAppUrl(item) {
+function getProductWhatsAppUrl(item, requestedSize = '') {
   let url
   try { url = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
   catch { url = new URL('https://wa.me/201149136865') }
-  url.searchParams.set('text', `عاوز اطلب ${item.title} - ${item.id}`)
+  const sizeText = requestedSize ? ` بمقاس ${requestedSize}` : ''
+  url.searchParams.set('text', `عاوز اطلب ${item.title}${sizeText} - رقم المنتج ${item.id}`)
   return url.toString()
 }
 
