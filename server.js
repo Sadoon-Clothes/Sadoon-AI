@@ -156,6 +156,11 @@ function savePostMapping(postId, text) {
 
 async function generateSalesReply(senderId, userText, imageUrls = [], postId, { fullProduct = false, postDescription = '' } = {}) {
   const history = conversationHistory.get(senderId) || []
+  if (!fullProduct && isGreeting(userText)) {
+    const reply = withBrandName('أهلاً بيك 👋 تحب أساعدك في إيه؟ ابعت اسم المنتج أو اسألني عن سعره وألوانه ومقاساته.')
+    rememberReply(senderId, userText, reply)
+    return reply
+  }
   let directMatch = matchProduct(userText, { postId, postMap: runtimePostMap })
   let imageConfirmed = false
   if (imageUrls.length) {
@@ -189,6 +194,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     : directMatch
   if (fullProduct && !match.item) {
     const reply = withBrandName(FALLBACK)
+    rememberReply(senderId, userText, reply)
+    return reply
+  }
+  if (intent && !match.item && !fullProduct) {
+    const reply = withBrandName('تقصد أنهي منتج؟ ابعت اسمه أو رابطه، وأنا أقولك التفاصيل المسجلة عنه.')
     rememberReply(senderId, userText, reply)
     return reply
   }
@@ -294,10 +304,22 @@ function getProductIntent(userText) {
   return Object.values(intent).some(Boolean) ? intent : null
 }
 
+function isGreeting(userText) {
+  return /^(?:اهلا|اهلين|اهلا وسهلا|السلام عليكم|سلام|هاي|هلو|hello|hi)(?: يا ?(?:سعدون|شات|بوت))?[.!؟\s]*$/i.test(normalizeText(userText))
+}
+
+function getAvailableColors(item) {
+  const options = Array.isArray(item.colorOptions) ? item.colorOptions : []
+  const values = options.length
+    ? options.map((option) => (option.rainbow ? 'كل الألوان' : option.name)).filter(Boolean)
+    : (item.colors || [])
+  return [...new Map(values.map((value) => [normalizeText(value), value])).values()]
+}
+
 function buildProductSummaryReply(item, postDescription = '') {
   const currency = item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'
   const price = Number(item.price) || 0
-  const colors = [...new Set((item.colors || []).filter((color) => !/كل\s*الالوان|all\s*colors|لون\s*غير\s*مسمى/i.test(normalizeText(color))))]
+  const colors = getAvailableColors(item)
   const sizes = [...new Set(item.sizes || [])]
   const postedDescription = String(postDescription || '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim()
   const description = String(item.description || item.details || item.summary || postedDescription).trim()
@@ -324,7 +346,7 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
     const currency = item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'
     const basePrice = Number(item.price) || 0
     const availableSizes = item.sizes || []
-    const availableColors = [...new Set((item.colors || []).filter((color) => !/كل\s*الالوان|all\s*colors/i.test(normalizeText(color))))]
+    const availableColors = getAvailableColors(item)
     const normalizedQuery = normalizeText(userText)
     const requestedSize = ['xs', 's', 'm', 'l', 'xl', 'xxl', 'xxxl', '2xl', '3xl', '4xl'].find((size) => new RegExp(`(^| )${size}(?= |$)`, 'i').test(normalizedQuery))
       || (String(userText || '').match(/\b\d{1,3}(?:[-–]\d{1,3})?\b/) || [])[0]
