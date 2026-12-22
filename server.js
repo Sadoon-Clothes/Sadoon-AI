@@ -780,7 +780,6 @@ function buildSizeGuideReply(userText, item = null, previousUserTexts = []) {
   }
   const { heightCm, weightKg } = measurements
   const lines = []
-  if (item) lines.push(`🧥 المنتج: ${item.title}`)
   if (!heightCm || !weightKg) {
     const missing = [!heightCm && 'طولك بالسنتيمتر', !weightKg && 'وزنك بالكيلو'].filter(Boolean)
     lines.push(`📏 عشان أختار لك من دليل المقاسات، ابعت ${missing.join(' و')}.`)
@@ -792,13 +791,10 @@ function buildSizeGuideReply(userText, item = null, previousUserTexts = []) {
       lines.push(`📏 مش لاقي مقاس مطابق في الدليل لأقرب طول ${recommendation?.row.heightCm} سم ووزن ${weightKg} كجم. الأفضل مراجعة المتجر للتأكيد.`)
     } else {
       const garmentSize = getProductGarmentSize(item, recommendation.row)
-      const orderSize = garmentSize ? `${garmentSize} (${recommendation.match.size})` : recommendation.match.size
-      lines.push(garmentSize
-        ? `📏 مقاسك المقترح ${garmentSize} (${recommendation.match.size}): طولك ${heightCm} سم مناسب لمقاس الرداء ${garmentSize}، ووزنك ${weightKg} كجم مناسب لمقاس ${recommendation.match.size}.`
-        : `📏 حسب دليل سعدون، طولك ${heightCm} سم ووزنك ${weightKg} كجم يناسبك مقاس ${recommendation.match.size}.`)
+      const orderSize = garmentSize || recommendation.row.garmentSize
+      lines.push(`📏 المقاس المناسب لك: ${orderSize} (طولك ${heightCm} سم ووزنك ${weightKg} كجم).`)
       if (item) {
-        lines.push(`ℹ️ المقاسات المسجلة للمنتج: ${formatAvailableSizes(item.sizes) || 'مش موضحة'}. تأكد من المقاس المتاح على صفحة المنتج.`)
-        lines.push(`💰 السعر: ${getPriceText(item)}`, `🔗 رابط المنتج: ${item.url}`, '', `🟢 للطلب بمقاس ${orderSize}: ${getProductWhatsAppUrl(item, orderSize)}`)
+        lines.push(`🟢 للطلب بمقاس ${orderSize}: ${getProductWhatsAppUrl(item, String(orderSize))}`)
       }
     }
   }
@@ -809,7 +805,8 @@ function getProductGarmentSize(item, guideRow) {
   if (!item || !guideRow?.garmentSize) return null
   const sizesText = (item.sizes || []).join(' ')
   const ranges = [...sizesText.matchAll(/(\d{2})\s*[-–]\s*(\d{2})/g)]
-  return ranges.some((range) => guideRow.garmentSize >= Number(range[1]) && guideRow.garmentSize <= Number(range[2]))
+  return ranges.some((range) => guideRow.garmentSize >= Math.min(Number(range[1]), Number(range[2]))
+    && guideRow.garmentSize <= Math.max(Number(range[1]), Number(range[2])))
     ? guideRow.garmentSize
     : null
 }
