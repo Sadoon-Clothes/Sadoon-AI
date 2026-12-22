@@ -34,7 +34,21 @@
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516341174-6b5we5.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516373844-6zcp99.webp"
     ],
-    "updatedAt": "2026-12-21T15:48:11.258Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "imageFiles": [
+      {
+        "path": "images/h6zpahezf3/01.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/h6zpahezf3/02.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/h6zpahezf3/03.webp",
+        "mimeType": "image/webp"
+      }
+    ]
   },
   {
     "id": "1797515846367",
@@ -84,7 +98,25 @@
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797527065344-xalnh8.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516063271-8fka8m.webp"
     ],
-    "updatedAt": "2026-12-21T15:48:11.258Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "imageFiles": [
+      {
+        "path": "images/yswwuc6y3e/01.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/yswwuc6y3e/02.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/yswwuc6y3e/03.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/yswwuc6y3e/04.webp",
+        "mimeType": "image/webp"
+      }
+    ]
   },
   {
     "id": "1797517060924",
@@ -114,7 +146,17 @@
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517118447-rgc0z7.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp"
     ],
-    "updatedAt": "2026-12-21T15:48:11.258Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "imageFiles": [
+      {
+        "path": "images/wz223pj9s4/01.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/wz223pj9s4/02.webp",
+        "mimeType": "image/webp"
+      }
+    ]
   },
   {
     "id": "1797592584661",
@@ -150,7 +192,17 @@
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592611650-24g3jx.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592639044-pckyo4.webp"
     ],
-    "updatedAt": "2026-12-21T15:48:11.258Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "imageFiles": [
+      {
+        "path": "images/g7saw973sy/01.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/g7saw973sy/02.webp",
+        "mimeType": "image/webp"
+      }
+    ]
   },
   {
     "id": "screenshot-qatari-velvet-lined",
@@ -177,6 +229,7 @@
       "M_2X 56-62": 1800
     },
     "images": [],
-    "updatedAt": "2026-12-21T15:48:11.258Z"
+    "updatedAt": "2026-12-21T15:48:11.258Z",
+    "imageFiles": []
   }
 ]

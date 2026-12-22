@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "sync:catalog": "node scripts/sync-catalog.js",
+    "sync:images": "node scripts/download-product-images.js",
     "check:vercel": "node scripts/dry-run-vercel.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },

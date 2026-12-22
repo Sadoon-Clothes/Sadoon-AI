@@ -1,0 +1,12 @@
+[
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592611650-24g3jx.webp",
+    "file": "images/g7saw973sy/01.webp",
+    "mimeType": "image/webp"
+  },
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592639044-pckyo4.webp",
+    "file": "images/g7saw973sy/02.webp",
+    "mimeType": "image/webp"
+  }
+]

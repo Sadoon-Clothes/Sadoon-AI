@@ -1,0 +1,22 @@
+[
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797515958960-fj0l4l.webp",
+    "file": "images/yswwuc6y3e/01.webp",
+    "mimeType": "image/webp"
+  },
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516052733-umw5wt.webp",
+    "file": "images/yswwuc6y3e/02.webp",
+    "mimeType": "image/webp"
+  },
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797527065344-xalnh8.webp",
+    "file": "images/yswwuc6y3e/03.webp",
+    "mimeType": "image/webp"
+  },
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516063271-8fka8m.webp",
+    "file": "images/yswwuc6y3e/04.webp",
+    "mimeType": "image/webp"
+  }
+]

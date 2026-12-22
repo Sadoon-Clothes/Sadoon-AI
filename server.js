@@ -309,16 +309,31 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   }
   if (userImageLoaded && !match.item) {
     const referenceProducts = getCatalog().filter((product) => product.images?.length).slice(0, 40)
-    const referenceParts = await Promise.all(referenceProducts.map(async (product) => {
+    const referenceImages = referenceProducts.flatMap((product) => {
+      const localImages = (product.imageFiles || []).slice(0, 2).map((file, index) => ({ product, index, file }))
+      if (localImages.length) return localImages
+      return (product.images || []).slice(0, 2).map((url, index) => ({ product, index, url }))
+    })
+    const referenceParts = await Promise.all(referenceImages.map(async ({ product, index, file, url }) => {
       try {
-        const response = await fetch(product.images[0], { signal: AbortSignal.timeout(2500) })
-        const contentType = (response.headers.get('content-type') || '').split(';')[0]
-        const length = Number(response.headers.get('content-length')) || 0
-        if (!response.ok || !contentType.startsWith('image/') || length > 750_000) return null
-        const bytes = Buffer.from(await response.arrayBuffer())
-        if (bytes.length > 750_000) return null
+        let bytes
+        let contentType
+        if (file?.path) {
+          const imageRoot = path.resolve(__dirname, 'images') + path.sep
+          const localPath = path.resolve(__dirname, file.path)
+          if (!localPath.startsWith(imageRoot)) return null
+          bytes = fs.readFileSync(localPath)
+          contentType = file.mimeType
+        } else {
+          const response = await fetch(url, { signal: AbortSignal.timeout(2500) })
+          contentType = (response.headers.get('content-type') || '').split(';')[0]
+          const length = Number(response.headers.get('content-length')) || 0
+          if (!response.ok || !contentType.startsWith('image/') || length > 750_000) return null
+          bytes = Buffer.from(await response.arrayBuffer())
+        }
+        if (!contentType?.startsWith('image/') || !bytes.length || bytes.length > 750_000) return null
         return [
-          { text: `صورة مرجعية من كتالوج الموقع للمنتج: ${product.title} (معرّف ${product.slug}) — ${product.url}` },
+          { text: `صورة مرجعية محلية رقم ${index + 1} من كتالوج الموقع للمنتج: ${product.title} (معرّف ${product.slug}) — ${product.url}` },
           { inlineData: { mimeType: contentType, data: bytes.toString('base64') } },
         ]
       } catch { return null }

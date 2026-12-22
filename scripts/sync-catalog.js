@@ -1,5 +1,6 @@
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const { downloadCatalogImages } = require('./download-product-images')
 
 const ROOT = path.resolve(__dirname, '..')
 require('dotenv').config({ path: path.join(ROOT, '.env') })
@@ -130,8 +131,9 @@ async function main() {
     }
   } catch (error) { if (error.code !== 'ENOENT') throw error }
   const normalized = [...normalizedBySlug.values()]
+  await downloadCatalogImages(normalized)
   await fs.writeFile(path.join(ROOT, 'catalog.json'), `${JSON.stringify(normalized, null, 2)}\n`, 'utf8')
-  console.log(`Synced ${normalized.length} products to catalog.json`)
+  console.log(`Synced ${normalized.length} products and their local image references to catalog.json`)
 }
 
 if (require.main === module) main().catch((error) => { console.error(`Catalog sync failed: ${error.message}`); process.exitCode = 1 })
