@@ -441,7 +441,7 @@ function savePostMapping(postId, text) {
   } catch (error) { console.error(`Post mapping could not be saved: ${safeError(error)}`) }
 }
 
-async function generateSalesReply(senderId, userText, imageUrls = [], postId, { fullProduct = false, postDescription = '', attachmentProduct = false } = {}) {
+async function generateSalesReply(senderId, userText, imageUrls = [], postId, { fullProduct = false, postDescription = '', attachmentProduct = false, customerText = userText } = {}) {
   await loadConversation(senderId)
   const history = conversationHistory.get(senderId) || []
   if (!fullProduct && isGreeting(userText)) {
@@ -476,7 +476,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       directMatch = { ...directMatch, item: null, candidates: [] }
     }
   }
-  const intent = getProductIntent(userText)
+  const intent = getProductIntent(customerText)
   const previousUserTexts = history.filter((turn) => turn.role === 'user').map((turn) => turn.content).reverse()
   const previousProductSlug = !fullProduct && conversationProducts.get(senderId)
   const contextFollowUp = !intent && isBareContextFollowUp(userText) && previousProductSlug
@@ -522,7 +522,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   if (intent?.photos && match.item) {
     const otherIntent = { ...intent, photos: false }
     const details = Object.values(otherIntent).some(Boolean)
-      ? buildOfflineReply(userText, match, otherIntent, previousUserTexts)
+      ? buildOfflineReply(customerText, match, otherIntent, previousUserTexts)
       : ''
     const photoCount = (match.item.images || []).length
     const photoReply = photoCount
@@ -557,7 +557,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     return reply
   }
   if (match.item && (intent || match.urls.length || imageUrls.length || attachmentProduct)) {
-    const reply = withBrandName(buildOfflineReply(userText, match, intent, previousUserTexts))
+    const reply = withBrandName(buildOfflineReply(customerText, match, intent, previousUserTexts))
     await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
@@ -636,7 +636,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       const matchedProduct = cachedVisualMatch.slug ? visualCandidates.find((product) => product.slug === cachedVisualMatch.slug) : null
       if (matchedProduct) conversationProducts.set(senderId, matchedProduct.slug)
       const message = cachedVisualMatch.confidence >= 0.72
-        ? buildMatchedImageReply(userText, matchedProduct, previousUserTexts)
+        ? buildMatchedImageReply(customerText, matchedProduct, previousUserTexts)
         : 'مش قادر أتأكد من المنتج من اللقطة دي. ممكن تبعت صورة أوضح للقطعة نفسها، أو تقص الصورة بحيث تبان القطعة أكبر؟'
       const reply = withBrandName(message)
       await rememberReply(senderId, userText, reply, matchedProduct?.slug)
@@ -679,7 +679,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
         if (visualMatchCache.size > 500) visualMatchCache.delete(visualMatchCache.keys().next().value)
       }
       if (matchedProduct) conversationProducts.set(senderId, matchedProduct.slug)
-      const reply = withBrandName(buildMatchedImageReply(userText, matchedProduct, previousUserTexts))
+      const reply = withBrandName(buildMatchedImageReply(customerText, matchedProduct, previousUserTexts))
       await rememberReply(senderId, userText, reply, matchedProduct?.slug)
       return reply
     }
@@ -1126,7 +1126,10 @@ async function handleWebhook(body, { dryRun = false } = {}) {
       let reply = FALLBACK
       try {
         const messageText = [text, ...attachmentContext.labels, ...attachmentUrls].filter(Boolean).join('\n') || (hasAttachments ? 'العميل أرسل مرفقاً. رحّب به واسأله عن المنتج الذي يريد المساعدة فيه.' : 'العميل ضغط زر تفاعل. رد عليه بلطف واسأله كيف يمكن مساعدته.')
-        reply = await generateSalesReply(senderId, messageText, imageUrls, postId, { attachmentProduct: attachmentContext.labels.length > 0 || attachmentUrls.length > 0 })
+        reply = await generateSalesReply(senderId, messageText, imageUrls, postId, {
+          attachmentProduct: attachmentContext.labels.length > 0 || attachmentUrls.length > 0,
+          customerText: text,
+        })
       } catch (error) {
         console.error(`AI fallback used (${safeError(error)}).`)
       const directMatch = matchProduct(text, { postId, postMap: runtimePostMap })
