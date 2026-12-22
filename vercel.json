@@ -9,6 +9,7 @@
   "rewrites": [
     { "source": "/webhook", "destination": "/api/index" },
     { "source": "/api/health", "destination": "/api/index" },
+    { "source": "/api/messenger-image", "destination": "/api/index" },
     { "source": "/", "destination": "/api/index" }
   ]
 }

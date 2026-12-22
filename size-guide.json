@@ -1,6 +1,7 @@
 [
   {
     "heightCm": 160,
+    "garmentSize": 56,
     "sizes": [
       { "size": "S", "minWeightKg": 50, "maxWeightKg": 60 },
       { "size": "M", "minWeightKg": 60, "maxWeightKg": 70 },
@@ -10,6 +11,7 @@
   },
   {
     "heightCm": 170,
+    "garmentSize": 58,
     "sizes": [
       { "size": "S", "minWeightKg": 50, "maxWeightKg": 60 },
       { "size": "M", "minWeightKg": 60, "maxWeightKg": 70 },
@@ -20,6 +22,7 @@
   },
   {
     "heightCm": 180,
+    "garmentSize": 60,
     "sizes": [
       { "size": "S", "minWeightKg": 60, "maxWeightKg": 70 },
       { "size": "M", "minWeightKg": 70, "maxWeightKg": 80 },
@@ -30,6 +33,7 @@
   },
   {
     "heightCm": 190,
+    "garmentSize": 62,
     "sizes": [
       { "size": "M", "minWeightKg": 80, "maxWeightKg": 90 },
       { "size": "L", "minWeightKg": 90, "maxWeightKg": 100 },

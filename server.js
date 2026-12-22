@@ -3,6 +3,7 @@ const express = require('express')
 const fs = require('node:fs')
 const crypto = require('node:crypto')
 const path = require('node:path')
+const sharp = require('sharp')
 const { GoogleGenAI } = require('@google/genai')
 const { getCatalog, getPostMap, getSafeInfo, matchProduct, normalizeText, refreshCatalog } = require('./catalog')
 
@@ -157,8 +158,7 @@ async function sendMessengerImages(recipientId, imageUrls) {
   if (!PAGE_ACCESS_TOKEN || !recipientId) return 0
   let sent = 0
   const urls = [...new Set(imageUrls || [])]
-  for (let offset = 0; offset < urls.length; offset += 10) {
-    const batch = urls.slice(offset, offset + 10)
+  for (const url of urls) {
     try {
       const response = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
         method: 'POST',
@@ -166,7 +166,7 @@ async function sendMessengerImages(recipientId, imageUrls) {
         body: JSON.stringify({
           recipient: { id: recipientId },
           messaging_type: 'RESPONSE',
-          message: { attachments: batch.map((url) => ({ type: 'image', payload: { url } })) },
+          message: { attachment: { type: 'image', payload: { url } } },
         }),
         signal: AbortSignal.timeout(5000),
       })
@@ -177,14 +177,16 @@ async function sendMessengerImages(recipientId, imageUrls) {
           graphError = [error?.code, error?.error_subcode, error?.message].filter(Boolean).join(': ')
         } catch {}
         console.error(`Messenger image send failed (HTTP ${response.status}${graphError ? `, ${graphError}` : ''}).`)
-        if (batch.length > 1) {
-          for (const url of batch) sent += await sendMessengerImages(recipientId, [url])
-        }
-      } else sent += batch.length
+      } else sent += 1
     } catch (error) { console.error(`Messenger image send failed (${safeError(error)}).`) }
   }
   console.log(`Messenger product images sent: ${sent}/${urls.length}.`)
   return sent
+}
+
+function getMessengerImageUrl(item, index) {
+  const origin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : SITE_URL
+  return `${origin}/api/messenger-image?slug=${encodeURIComponent(item.slug)}&index=${index}`
 }
 
 async function sendPrivateCommentReply(commentId, text) {
@@ -321,6 +323,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     }
   }
   const intent = getProductIntent(userText)
+  const previousUserTexts = history.filter((turn) => turn.role === 'user').map((turn) => turn.content).reverse()
   const previousProductSlug = !fullProduct && conversationProducts.get(senderId)
   const contextFollowUp = !intent && isBareContextFollowUp(userText) && previousProductSlug
   const previousSlug = (intent || contextFollowUp) && previousProductSlug
@@ -334,8 +337,8 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     return reply
   }
   if (intent && !match.item && !fullProduct && !imageUrls.length) {
-    if (intent.weight) {
-      const reply = withBrandName(buildSizeGuideReply(userText))
+    if (intent.weight || intent.height) {
+      const reply = withBrandName(buildSizeGuideReply(userText, null, previousUserTexts))
       await rememberReply(senderId, userText, reply)
       return reply
     }
@@ -378,7 +381,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     return reply
   }
   if (match.item && (intent || match.urls.length || imageUrls.length || attachmentProduct)) {
-    const reply = withBrandName(buildOfflineReply(userText, match, intent))
+    const reply = withBrandName(buildOfflineReply(userText, match, intent, previousUserTexts))
     await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
@@ -545,6 +548,7 @@ function getProductIntent(userText) {
     price: /سعر|بكام|بكم|كام|تكلف|غالي|price|cost/.test(text),
     size: /مقاس|مقاسي|مقاسات|size/.test(text),
     weight: /وزن|وزني|وزنه|وزنها|كيلو|كجم|كغ|\bkg\b|weight/.test(text),
+    height: /طولي|طولك|الطول|\bcm\b|height/.test(text),
     color: /لون|الوان|color/.test(text),
     photos: /صور|صوره|الصوره|image|photo|gallery/.test(text),
     link: /رابط|لينك|link|url/.test(text),
@@ -593,8 +597,15 @@ function getSizeGuideRecommendation(heightCm, weightKg) {
   return { row, match }
 }
 
-function buildSizeGuideReply(userText, item = null) {
-  const { heightCm, weightKg } = parseBodyMeasurements(userText)
+function buildSizeGuideReply(userText, item = null, previousUserTexts = []) {
+  const measurements = parseBodyMeasurements(userText)
+  for (const priorText of previousUserTexts) {
+    const prior = parseBodyMeasurements(priorText)
+    if (!measurements.heightCm && prior.heightCm) measurements.heightCm = prior.heightCm
+    if (!measurements.weightKg && prior.weightKg) measurements.weightKg = prior.weightKg
+    if (measurements.heightCm && measurements.weightKg) break
+  }
+  const { heightCm, weightKg } = measurements
   const lines = []
   if (item) lines.push(`🧥 المنتج: ${item.title}`)
   if (!heightCm || !weightKg) {
@@ -607,14 +618,27 @@ function buildSizeGuideReply(userText, item = null) {
     if (!recommendation?.match) {
       lines.push(`📏 مش لاقي مقاس مطابق في الدليل لأقرب طول ${recommendation?.row.heightCm} سم ووزن ${weightKg} كجم. الأفضل مراجعة المتجر للتأكيد.`)
     } else {
-      lines.push(`📏 حسب دليل سعدون، أقرب صف لطول ${heightCm} سم هو ${recommendation.row.heightCm} سم، والوزن ${weightKg} كجم يناسبه مقاس ${recommendation.match.size}.`)
+      const garmentSize = getProductGarmentSize(item, recommendation.row)
+      const orderSize = garmentSize ? `${garmentSize} (${recommendation.match.size})` : recommendation.match.size
+      lines.push(garmentSize
+        ? `📏 مقاسك المقترح ${garmentSize} (${recommendation.match.size}): طولك ${heightCm} سم مناسب لمقاس الرداء ${garmentSize}، ووزنك ${weightKg} كجم مناسب لمقاس ${recommendation.match.size}.`
+        : `📏 حسب دليل سعدون، طولك ${heightCm} سم ووزنك ${weightKg} كجم يناسبك مقاس ${recommendation.match.size}.`)
       if (item) {
         lines.push(`ℹ️ المقاسات المسجلة للمنتج: ${(item.sizes || []).join('، ') || 'مش موضحة'}. تأكد من المقاس المتاح على صفحة المنتج.`)
-        lines.push(`💰 السعر: ${getPriceText(item)}`, `🔗 رابط المنتج: ${item.url}`, '', `🟢 للطلب بمقاس ${recommendation.match.size}: ${getProductWhatsAppUrl(item, recommendation.match.size)}`)
+        lines.push(`💰 السعر: ${getPriceText(item)}`, `🔗 رابط المنتج: ${item.url}`, '', `🟢 للطلب بمقاس ${orderSize}: ${getProductWhatsAppUrl(item, orderSize)}`)
       }
     }
   }
   return lines.join('\n')
+}
+
+function getProductGarmentSize(item, guideRow) {
+  if (!item || !guideRow?.garmentSize) return null
+  const sizesText = (item.sizes || []).join(' ')
+  const ranges = [...sizesText.matchAll(/(\d{2})\s*[-–]\s*(\d{2})/g)]
+  return ranges.some((range) => guideRow.garmentSize >= Number(range[1]) && guideRow.garmentSize <= Number(range[2]))
+    ? guideRow.garmentSize
+    : null
 }
 
 function getAvailableColors(item) {
@@ -642,8 +666,10 @@ function getProductWhatsAppUrl(item, requestedSize = '') {
   let url
   try { url = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
   catch { url = new URL('https://wa.me/201149136865') }
-  const sizeText = requestedSize ? ` بمقاس ${requestedSize}` : ''
-  url.searchParams.set('text', `عاوز اطلب ${item.title}${sizeText} - رقم المنتج ${item.id}`)
+  const lines = [`عاوز اطلب المنتج: ${item.title}`]
+  if (requestedSize) lines.push(`المقاس المطلوب: ${requestedSize}`)
+  lines.push(`السعر: ${getPriceText(item)}`, `رابط المنتج: ${item.url}`, `رقم المنتج: ${item.id}`)
+  url.searchParams.set('text', lines.join('\n'))
   return url.toString()
 }
 
@@ -693,11 +719,11 @@ function buildProductSummaryReply(item, postDescription = '') {
   return lines.join('\n')
 }
 
-function buildOfflineReply(userText, match = matchProduct(userText), intent = getProductIntent(userText)) {
+function buildOfflineReply(userText, match = matchProduct(userText), intent = getProductIntent(userText), previousUserTexts = []) {
   const item = match.item
-  if (intent?.weight) return buildSizeGuideReply(userText, item)
+  if (intent?.weight || intent?.height) return buildSizeGuideReply(userText, item, previousUserTexts)
   if (item && intent) {
-    if (intent.link && !intent.price && !intent.color && !intent.size && !intent.weight && !intent.details && !intent.availability) {
+    if (intent.link && !intent.price && !intent.color && !intent.size && !intent.weight && !intent.height && !intent.details && !intent.availability) {
       return [`🧥 المنتج: ${item.title}`, `💰 السعر: ${getPriceText(item)}`, `🔗 رابط المنتج: ${item.url}`, '', `🟢 واتساب: ${getProductWhatsAppUrl(item)}`].join('\n')
     }
     const basePrice = getPriceText(item)
@@ -756,6 +782,27 @@ function getFallbackForSender(senderId, userText, match, intent = getProductInte
 
 app.get('/', (_req, res) => res.status(200).json({ ok: true, service: 'sadoon-ai' }))
 app.get('/api/health', (_req, res) => res.status(200).json({ ok: true, service: 'sadoon-ai' }))
+
+app.get('/api/messenger-image', async (req, res) => {
+  const product = getCatalog().find((item) => item.slug === String(req.query.slug || ''))
+  const imageIndex = Number(req.query.index)
+  const imageUrl = Number.isInteger(imageIndex) && imageIndex >= 0 ? product?.images?.[imageIndex] : null
+  if (!imageUrl) return res.sendStatus(404)
+  try {
+    const response = await fetch(imageUrl, { signal: AbortSignal.timeout(8000) })
+    if (!response.ok || !(response.headers.get('content-type') || '').startsWith('image/')) return res.sendStatus(502)
+    const jpeg = await sharp(Buffer.from(await response.arrayBuffer()), { failOn: 'none' })
+      .rotate()
+      .jpeg({ quality: 88, mozjpeg: true })
+      .toBuffer()
+    res.set('Content-Type', 'image/jpeg')
+    res.set('Cache-Control', 'public, max-age=86400, s-maxage=86400')
+    return res.status(200).send(jpeg)
+  } catch (error) {
+    console.error(`Messenger image conversion failed (${safeError(error)}).`)
+    return res.sendStatus(502)
+  }
+})
 
 app.get('/webhook', (req, res) => {
   if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === VERIFY_TOKEN) return res.status(200).send(req.query['hub.challenge'])
@@ -863,7 +910,10 @@ async function handleWebhook(body, { dryRun = false } = {}) {
       if (getProductIntent(text)?.photos) {
         const productSlug = conversationProducts.get(senderId)
         const product = getCatalog().find((item) => item.slug === productSlug)
-        if (product?.images?.length) await sendMessengerImages(senderId, product.images)
+        if (product?.images?.length) {
+          const messengerImages = product.images.map((_url, index) => getMessengerImageUrl(product, index))
+          await sendMessengerImages(senderId, messengerImages)
+        }
       }
     }
   }
