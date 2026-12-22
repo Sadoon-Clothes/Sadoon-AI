@@ -13,6 +13,7 @@ const PORT = process.env.PORT || 3000
 const WEBHOOK_PROCESSING_TIMEOUT_MS = Math.max(1000, Math.min(25_000, Number(process.env.WEBHOOK_PROCESSING_TIMEOUT_MS) || 22_000))
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN
 const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN
+const GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || 'v27.0'
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
 const MODEL_CANDIDATES = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))]
 const ai = GEMINI_API_KEY ? new GoogleGenAI({
@@ -21,6 +22,8 @@ const ai = GEMINI_API_KEY ? new GoogleGenAI({
 }) : null
 const conversationHistory = new Map()
 const conversationProducts = new Map()
+const senderFirstNames = new Map()
+const SENDER_NAME_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const conversationStores = [
   {
     url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL,
@@ -67,6 +70,28 @@ function safeError(error) {
   try { detail = JSON.parse(detail)?.error?.message || detail } catch {}
   detail = detail.replace(/AIza[\w-]+/g, '[redacted]').replace(/\s+/g, ' ').slice(0, 220)
   return status ? `API status ${status}${detail ? `: ${detail}` : ''}` : 'API request failed'
+}
+
+async function getSenderFirstName(senderId) {
+  if (!senderId || !PAGE_ACCESS_TOKEN) return null
+  const cached = senderFirstNames.get(senderId)
+  if (cached && cached.expiresAt > Date.now()) return cached.firstName
+  try {
+    const url = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(senderId)}`)
+    url.searchParams.set('fields', 'first_name,name')
+    url.searchParams.set('access_token', PAGE_ACCESS_TOKEN)
+    const response = await fetch(url, { signal: AbortSignal.timeout(2500) })
+    const profile = await response.json()
+    if (!response.ok) throw new Error(`Graph API profile lookup failed (HTTP ${response.status}, code ${profile.error?.code || 'unknown'}).`)
+    const firstName = String(profile.first_name || profile.name || '').trim().split(/\s+/)[0] || null
+    senderFirstNames.set(senderId, { firstName, expiresAt: Date.now() + SENDER_NAME_CACHE_TTL_MS })
+    if (senderFirstNames.size > 1000) senderFirstNames.delete(senderFirstNames.keys().next().value)
+    return firstName
+  } catch (error) {
+    console.warn(`Messenger first name unavailable (${safeError(error)}).`)
+    senderFirstNames.set(senderId, { firstName: null, expiresAt: Date.now() + 5 * 60 * 1000 })
+    return null
+  }
 }
 
 function isGeminiQuotaError(error) {
@@ -173,7 +198,7 @@ async function checkGeminiModels() {
 async function sendMessengerText(recipientId, text) {
   if (!PAGE_ACCESS_TOKEN) { console.warn('Messenger sending skipped: page token is not configured.'); return }
   try {
-    const response = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+    const response = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ recipient: { id: recipientId }, messaging_type: 'RESPONSE', message: { text: withBrandName(text) } }),
       signal: AbortSignal.timeout(5000),
@@ -200,7 +225,7 @@ async function sendMessengerImages(recipientId, imageUrls) {
       const form = new FormData()
       form.set('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }))
       form.set('filedata', new Blob([imageBytes], { type: 'image/jpeg' }), 'product.jpg')
-      const uploadResponse = await fetch(`https://graph.facebook.com/v21.0/me/message_attachments?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+      const uploadResponse = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/message_attachments?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
         method: 'POST', body: form, signal: AbortSignal.timeout(8000),
       })
       const uploadResult = await uploadResponse.json().catch(() => ({}))
@@ -217,7 +242,7 @@ async function sendMessengerImages(recipientId, imageUrls) {
     }
   }))
   let sent = 0
-  const response = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+  const response = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       recipient: { id: recipientId },
@@ -234,7 +259,7 @@ async function sendMessengerImages(recipientId, imageUrls) {
     console.error(`Messenger grouped image delivery failed (HTTP ${response.status}${detail ? `, ${detail}` : ''}); retrying images separately.`)
     for (const attachment of attachments) {
       try {
-        const individualResponse = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+        const individualResponse = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ recipient: { id: recipientId }, messaging_type: 'RESPONSE', message: { attachment } }),
           signal: AbortSignal.timeout(8000),
@@ -263,7 +288,7 @@ function getMessengerImageUrl(item, index) {
 async function sendPrivateCommentReply(commentId, text) {
   if (!PAGE_ACCESS_TOKEN || !commentId) return
   try {
-    const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(commentId)}/private_replies?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+    const response = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(commentId)}/private_replies?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: withBrandName(text) }),
       signal: AbortSignal.timeout(5000),
     })
@@ -327,7 +352,7 @@ async function getPostContext(postId) {
   if (cached && Date.now() - cached.updatedAt < POST_CONTEXT_TTL_MS) return cached
   if (!PAGE_ACCESS_TOKEN) return cached || { text: '', permalink: '', imageUrls: [] }
   try {
-    const url = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(postId)}`)
+    const url = new URL(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(postId)}`)
     url.searchParams.set('fields', 'message,permalink_url,attachments{media,subattachments,unshimmed_url,type}')
     url.searchParams.set('access_token', PAGE_ACCESS_TOKEN)
     const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
@@ -364,7 +389,9 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   await loadConversation(senderId)
   const history = conversationHistory.get(senderId) || []
   if (!fullProduct && isGreeting(userText)) {
-    const reply = withBrandName('أهلاً بيك 👋\nتحب أساعدك في إيه؟\nابعت اسم المنتج أو اسألني عن سعره وألوانه ومقاساته.')
+    const firstName = await getSenderFirstName(senderId)
+    const greeting = firstName ? `أهلاً يا ${firstName} 👋` : 'أهلاً بيك 👋'
+    const reply = withBrandName(`${greeting}\nتحب أساعدك في إيه؟\nابعت اسم المنتج أو اسألني عن سعره وألوانه ومقاساته.`)
     await rememberReply(senderId, userText, reply)
     return reply
   }
@@ -749,16 +776,23 @@ function getAvailableColors(item) {
 }
 
 function getPriceText(item, sizeKey) {
-  const current = Number(sizeKey ? item.sizePrices?.[sizeKey] || item.price : item.price) || 0
-  let original = Number(sizeKey ? item.sizeOriginalPrices?.[sizeKey] : item.originalPrice) || 0
+  const rawCurrent = Number(sizeKey ? item.sizePrices?.[sizeKey] || item.price : item.price) || 0
+  let rawOriginal = Number(sizeKey ? item.sizeOriginalPrices?.[sizeKey] : item.originalPrice) || 0
   const discount = Number(sizeKey ? item.sizeDiscounts?.[sizeKey] : item.discount) || 0
-  if (original <= current && discount > 0 && discount < 100) original = Math.round(current / (1 - discount / 100))
+  if (rawOriginal <= rawCurrent && discount > 0 && discount < 100) rawOriginal = Math.round(rawCurrent / (1 - discount / 100))
+  const current = displayPriceAmount(rawCurrent)
+  const original = displayPriceAmount(rawOriginal)
   const currency = item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'
   if (original > current) {
     const percent = discount || Math.round((original - current) / original * 100)
     return `${current} ${currency} بدل ${original} ${currency} (خصم ${percent}%)`
   }
   return `${current} ${currency}`
+}
+
+function displayPriceAmount(amount) {
+  const value = Number(amount) || 0
+  return value > 0 && Number.isInteger(value) && value % 10 === 0 ? value - 1 : value
 }
 
 function getProductWhatsAppUrl(item, requestedSize = '') {
