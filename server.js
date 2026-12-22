@@ -156,14 +156,13 @@ async function sendMessengerText(recipientId, text) {
 
 async function sendMessengerImages(recipientId, imageUrls) {
   if (!PAGE_ACCESS_TOKEN || !recipientId) return 0
-  let sent = 0
-  const urls = [...new Set(imageUrls || [])]
-  for (const url of urls) {
+  const urls = [...new Set(imageUrls || [])].slice(0, 30)
+  const attachments = await Promise.all(urls.map(async (url) => {
     try {
       const source = await fetch(url, { signal: AbortSignal.timeout(8000) })
       if (!source.ok || !(source.headers.get('content-type') || '').startsWith('image/')) {
         console.error(`Messenger image source failed (HTTP ${source.status}, image URL unavailable).`)
-        continue
+        return { type: 'image', payload: { url } }
       }
       const imageBytes = await source.arrayBuffer()
       const form = new FormData()
@@ -177,63 +176,55 @@ async function sendMessengerImages(recipientId, imageUrls) {
         const error = uploadResult.error
         const detail = [error?.code, error?.error_subcode, error?.message].filter(Boolean).join(': ')
         console.error(`Messenger image upload failed (HTTP ${uploadResponse.status}${detail ? `, ${detail}` : ''}).`)
-        const directResponse = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            recipient: { id: recipientId },
-            messaging_type: 'RESPONSE',
-            message: { attachment: { type: 'image', payload: { url } } },
-          }),
-          signal: AbortSignal.timeout(8000),
-        })
-        if (directResponse.ok) sent += 1
-        else {
-          const result = await directResponse.json().catch(() => ({}))
-          const directError = result.error
-          const directDetail = [directError?.code, directError?.error_subcode, directError?.message].filter(Boolean).join(': ')
-          console.error(`Messenger direct image delivery failed (HTTP ${directResponse.status}${directDetail ? `, ${directDetail}` : ''}).`)
-        }
-        continue
+        return { type: 'image', payload: { url } }
       }
-      const sendResponse = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recipient: { id: recipientId },
-          messaging_type: 'RESPONSE',
-          message: { attachment: { type: 'image', payload: { attachment_id: uploadResult.attachment_id } } },
-        }),
-        signal: AbortSignal.timeout(8000),
-      })
-      if (!sendResponse.ok) {
-        const result = await sendResponse.json().catch(() => ({}))
-        const error = result.error
-        const detail = [error?.code, error?.error_subcode, error?.message].filter(Boolean).join(': ')
-        console.error(`Messenger image delivery failed (HTTP ${sendResponse.status}${detail ? `, ${detail}` : ''}).`)
-        const directResponse = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+      return { type: 'image', payload: { attachment_id: uploadResult.attachment_id } }
+    } catch (error) {
+      console.error(`Messenger image preparation failed (${safeError(error)}).`)
+      return { type: 'image', payload: { url } }
+    }
+  }))
+  let sent = 0
+  const response = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      recipient: { id: recipientId },
+      messaging_type: 'RESPONSE',
+      message: { attachments },
+    }),
+    signal: AbortSignal.timeout(12000),
+  })
+  if (response.ok) sent = attachments.length
+  else {
+    const result = await response.json().catch(() => ({}))
+    const error = result.error
+    const detail = [error?.code, error?.error_subcode, error?.message].filter(Boolean).join(': ')
+    console.error(`Messenger grouped image delivery failed (HTTP ${response.status}${detail ? `, ${detail}` : ''}); retrying images separately.`)
+    for (const attachment of attachments) {
+      try {
+        const individualResponse = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            recipient: { id: recipientId },
-            messaging_type: 'RESPONSE',
-            message: { attachment: { type: 'image', payload: { url } } },
-          }),
+          body: JSON.stringify({ recipient: { id: recipientId }, messaging_type: 'RESPONSE', message: { attachment } }),
           signal: AbortSignal.timeout(8000),
         })
-        if (directResponse.ok) sent += 1
+        if (individualResponse.ok) sent += 1
         else {
-          const directResult = await directResponse.json().catch(() => ({}))
-          const directError = directResult.error
-          const directDetail = [directError?.code, directError?.error_subcode, directError?.message].filter(Boolean).join(': ')
-          console.error(`Messenger direct image delivery failed (HTTP ${directResponse.status}${directDetail ? `, ${directDetail}` : ''}).`)
+          const individualResult = await individualResponse.json().catch(() => ({}))
+          const individualError = individualResult.error
+          const individualDetail = [individualError?.code, individualError?.error_subcode, individualError?.message].filter(Boolean).join(': ')
+          console.error(`Messenger individual image delivery failed (HTTP ${individualResponse.status}${individualDetail ? `, ${individualDetail}` : ''}).`)
         }
-      } else sent += 1
-    } catch (error) { console.error(`Messenger image send failed (${safeError(error)}).`) }
+      } catch (error) { console.error(`Messenger individual image delivery failed (${safeError(error)}).`) }
+    }
   }
-  console.log(`Messenger product images sent: ${sent}/${urls.length}.`)
+  console.log(`Messenger product images delivered: ${sent}/${urls.length}.`)
   return sent
 }
 
 function getMessengerImageUrl(item, index) {
-  const origin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : SITE_URL
+  const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  const origin = process.env.MESSENGER_IMAGE_BASE_URL
+    || (productionHost ? `https://${productionHost}` : process.env.VERCEL ? 'https://sadoon-ai.vercel.app' : SITE_URL)
   return `${origin}/api/messenger-image?slug=${encodeURIComponent(item.slug)}&index=${index}`
 }
 
@@ -423,7 +414,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   if (intent?.photos && match.item) {
     const photoCount = (match.item.images || []).length
     const reply = withBrandName(photoCount
-      ? `حاضر، هبعتلك كل الصور المتاحة لـ ${match.item.title} (${photoCount} صور) | السعر: ${getPriceText(match.item)} | رابط المنتج: ${match.item.url} | واتساب: ${getProductWhatsAppUrl(match.item)}`
+      ? `اتفضل الصور المتاحة لـ ${match.item.title} 👌`
       : `مش موجود صور إضافية مسجلة للمنتج حاليًا | ${match.item.title} | رابط المنتج: ${match.item.url} | واتساب: ${getProductWhatsAppUrl(match.item)}`)
     await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
