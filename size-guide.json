@@ -1,0 +1,40 @@
+[
+  {
+    "heightCm": 160,
+    "sizes": [
+      { "size": "S", "minWeightKg": 50, "maxWeightKg": 60 },
+      { "size": "M", "minWeightKg": 60, "maxWeightKg": 70 },
+      { "size": "L", "minWeightKg": 70, "maxWeightKg": 80 },
+      { "size": "XL", "minWeightKg": 80, "maxWeightKg": 90 }
+    ]
+  },
+  {
+    "heightCm": 170,
+    "sizes": [
+      { "size": "S", "minWeightKg": 50, "maxWeightKg": 60 },
+      { "size": "M", "minWeightKg": 60, "maxWeightKg": 70 },
+      { "size": "L", "minWeightKg": 70, "maxWeightKg": 80 },
+      { "size": "XL", "minWeightKg": 80, "maxWeightKg": 90 },
+      { "size": "2XL", "minWeightKg": 90, "maxWeightKg": 100 }
+    ]
+  },
+  {
+    "heightCm": 180,
+    "sizes": [
+      { "size": "S", "minWeightKg": 60, "maxWeightKg": 70 },
+      { "size": "M", "minWeightKg": 70, "maxWeightKg": 80 },
+      { "size": "L", "minWeightKg": 80, "maxWeightKg": 90 },
+      { "size": "XL", "minWeightKg": 90, "maxWeightKg": 100 },
+      { "size": "2XL", "minWeightKg": 100, "maxWeightKg": 110 }
+    ]
+  },
+  {
+    "heightCm": 190,
+    "sizes": [
+      { "size": "M", "minWeightKg": 80, "maxWeightKg": 90 },
+      { "size": "L", "minWeightKg": 90, "maxWeightKg": 100 },
+      { "size": "XL", "minWeightKg": 100, "maxWeightKg": 110 },
+      { "size": "2XL", "minWeightKg": 110, "maxWeightKg": 120 }
+    ]
+  }
+]

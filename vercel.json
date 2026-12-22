@@ -3,7 +3,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 30,
-      "includeFiles": "{catalog.json,info.json,images/**/*}"
+      "includeFiles": "{catalog.json,info.json,size-guide.json,images/**/*}"
     }
   },
   "rewrites": [
