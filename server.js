@@ -241,6 +241,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     `أنت مساعد مبيعات ودعم لصفحة ${BRAND_NAME}. أجب عن كل رسالة باللهجة المصرية وباختصار ولطف، واكتب اسم المتجر «سعدون» فقط. لا تكتب الاسم بصيغة أخرى.`,
     'ما تبدأش كل إجابة بترحيب. رحّب بس لما العميل يسلّم أو في أول رسالة، وما تكررش رسالة الترحيب بعد كده.',
     'افهم العامية المصرية واختلافات الكتابة، ومنها إضافة أو حذف ال التعريف والواو واختلاف حرف بسيط. اربط أسئلة المتابعة القصيرة بآخر منتج واضح في المحادثة. لو العميل طلب رابط منتج وذكر اسمه، ابعت رابط ذلك المنتج مباشرة من البيانات.',
+    'لو العميل بعت صورة منتج، قارنها بصور المنتجات المرجعية المرفقة وابحث في الكتالوج عن نفس القطعة. لو التطابق واضح، رد بشكل طبيعي باسم المنتج وسعره وألوانه ومقاساته ورابطه، واسأل سؤال متابعة بسيط. لو مش واثق، قول إنك مش قادر تحدده من الصورة واطلب صورة أوضح أو اسم المنتج. ما تخمنش منتجاً لمجرد إنه قريب في الشكل.',
     'لما يسأل عن السعر اذكر السعر فقط مع رابط المنتج. لما يسأل عن الألوان أو المقاس اذكر الخيارات المسجلة وأكد بوضوح إذا كان اختياره غير متوفر. لو طلب تفاصيل أو وصف، استخدم الوصف المسجل فقط ثم أضف رابط المنتج.',
     'كلما ذكرت منتجاً في الرد، اذكر سعره المسجل أيضاً، حتى لو كان السؤال عن الرابط أو اللون أو المقاس. لو العميل بيسأل عن السعر النهائي أو عايز يفاصل، اذكر السعر المسجل إن عرفت المنتج ثم قل: سوف يتم تحويلك إلى أحد ممثلي الصفحة، انتظر الرد قريباً.',
     'في التعليقات على منشورات المنتجات، أعطِ بطاقة كاملة: وصف المنتج المتاح، السعر، الألوان، المقاسات، رابط المنتج، ورابط الشراء عبر واتساب. عند وجود صور مرجعية من الموقع، الصورة الأولى صورة العميل أو المنشور، ثم صور المنتجات المرجعية المسمّاة باسمها؛ قارنها بصرياً ولا تخمّن إذا لم تتأكد.',
@@ -253,14 +254,24 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   ].join('\n')
   const contents = history.slice(-8).map((turn) => ({ role: turn.role === 'assistant' ? 'model' : 'user', parts: [{ text: turn.content }] }))
   const currentParts = [{ text: userText || 'العميل أرسل صورة منتج، ساعد في التعرف عليه من الحقائق المتاحة فقط.' }]
+  let userImageLoaded = false
   for (const imageUrl of imageUrls) {
     try {
       const response = await fetch(imageUrl, { signal: AbortSignal.timeout(4000) })
-      if (response.ok) currentParts.push({ inlineData: { mimeType: (response.headers.get('content-type') || 'image/jpeg').split(';')[0], data: Buffer.from(await response.arrayBuffer()).toString('base64') } })
+      const mimeType = (response.headers.get('content-type') || '').split(';')[0]
+      if (response.ok && mimeType.startsWith('image/')) {
+        currentParts.push({ inlineData: { mimeType, data: Buffer.from(await response.arrayBuffer()).toString('base64') } })
+        userImageLoaded = true
+      }
     } catch (error) { console.warn(`Image attachment unavailable (${safeError(error)}).`) }
   }
-  if (imageUrls.length && !match.item) {
-    const referenceProducts = getCatalog().filter((product) => product.images?.length).slice(0, 12)
+  if (imageUrls.length && !userImageLoaded) {
+    const reply = withBrandName('الصورة ما وصلتش عندي بشكل يسمح إني أشوفها. ممكن تبعتها تاني أو تبعت رابط المنتج؟')
+    rememberReply(senderId, userText, reply)
+    return reply
+  }
+  if (userImageLoaded && !match.item) {
+    const referenceProducts = getCatalog().filter((product) => product.images?.length).slice(0, 40)
     const referenceParts = await Promise.all(referenceProducts.map(async (product) => {
       try {
         const response = await fetch(product.images[0], { signal: AbortSignal.timeout(2500) })
@@ -270,7 +281,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
         const bytes = Buffer.from(await response.arrayBuffer())
         if (bytes.length > 750_000) return null
         return [
-          { text: `صورة مرجعية من الموقع للمنتج: ${product.title} — ${product.url}` },
+          { text: `صورة مرجعية من كتالوج الموقع للمنتج: ${product.title} (معرّف ${product.slug}) — ${product.url}` },
           { inlineData: { mimeType: contentType, data: bytes.toString('base64') } },
         ]
       } catch { return null }
@@ -285,8 +296,14 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     catch (error) { lastError = error; console.warn(`Gemini model request failed (${safeError(error)}); trying next configured fallback.`) }
   }
   if (!response) throw lastError || new Error('No Gemini model available')
-  const reply = withBrandName(response.text?.trim() || FALLBACK)
-  rememberReply(senderId, userText, reply, match.item?.slug)
+  const generatedText = response.text?.trim() || FALLBACK
+  const generatedProduct = imageUrls.length && !match.item
+    ? matchProduct(generatedText, { postMap: {} }).item
+    : null
+  const identifiedProduct = match.item || (generatedProduct && matchProduct(generatedText, { postMap: {} }).urls.length ? generatedProduct : null)
+  const reply = withBrandName(generatedText)
+  rememberReply(senderId, userText, reply, identifiedProduct?.slug)
+  if (identifiedProduct) conversationProducts.set(senderId, identifiedProduct.slug)
   return reply
 }
 
