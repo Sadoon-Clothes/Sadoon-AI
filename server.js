@@ -1,6 +1,7 @@
 require('dotenv').config()
 const express = require('express')
 const fs = require('node:fs')
+const crypto = require('node:crypto')
 const path = require('node:path')
 const { GoogleGenAI } = require('@google/genai')
 const { getCatalog, getPostMap, getSafeInfo, matchProduct, normalizeText, refreshCatalog } = require('./catalog')
@@ -21,6 +22,7 @@ const conversationHistory = new Map()
 const conversationProducts = new Map()
 const processedEvents = new Map()
 const postContextCache = new Map()
+const visualMatchCache = new Map()
 const POST_CONTEXT_TTL_MS = 15 * 60 * 1000
 const POST_MAP_FILE = path.join(__dirname, 'data', 'post-map.json')
 const runtimePostMap = getPostMap()
@@ -45,6 +47,10 @@ function withBrandName(text) {
 function safeError(error) {
   const status = error?.status || error?.code
   return status ? `API status ${status}` : 'API request failed'
+}
+
+function isGeminiQuotaError(error) {
+  return Number(error?.status) === 429 || /RESOURCE_EXHAUSTED|quota exceeded|rate limit/i.test(String(error?.message || ''))
 }
 
 function rememberReply(senderId, userText, reply, productSlug) {
@@ -263,7 +269,10 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     return reply
   }
   if (!ai) {
-    const reply = withBrandName(getFallbackForSender(senderId, userText, match, intent))
+    const offlineReply = imageUrls.length
+      ? 'وصلتني الصورة، لكن تحليل الصور مش مفعّل على السيرفر حاليًا. لازم GEMINI_API_KEY يكون مضبوطًا في إعدادات Vercel.'
+      : getFallbackForSender(senderId, userText, match, intent)
+    const reply = withBrandName(offlineReply)
     rememberReply(senderId, userText, reply, match.item?.slug)
     return reply
   }
@@ -307,8 +316,10 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     rememberReply(senderId, userText, reply)
     return reply
   }
+  let visualCandidates = []
   if (userImageLoaded && !match.item) {
     const referenceProducts = getCatalog().filter((product) => product.images?.length).slice(0, 40)
+    visualCandidates = referenceProducts
     const referenceImages = referenceProducts.flatMap((product) => {
       const localImages = (product.imageFiles || []).slice(0, 2).map((file, index) => ({ product, index, file }))
       if (localImages.length) return localImages
@@ -339,6 +350,75 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       } catch { return null }
     }))
     currentParts.push(...referenceParts.filter(Boolean).flat())
+  }
+  if (imageUrls.length && !match.item) {
+    const candidateSummary = visualCandidates.map(({ slug, title }) => ({ slug, title }))
+    const visionParts = [
+      { text: `حلل صورة العميل وقارن شكل القطعة نفسها بصور الكتالوج المرجعية التالية. تجاهل إطار Messenger ونصوص وسعر بطاقة المنتج؛ ركز على الملابس والتطريز واللون والتفاصيل. اختر منتجًا فقط إذا كان التطابق واضحًا. أعد JSON فقط بالشكل {"slug":"معرف المنتج أو null","confidence":0.0}. المنتجات: ${JSON.stringify(candidateSummary)}` },
+      ...currentParts.slice(1),
+    ]
+    const uploadedImage = currentParts.find((part) => part.inlineData)?.inlineData?.data
+    const imageFingerprint = uploadedImage ? crypto.createHash('sha256').update(uploadedImage).digest('hex') : ''
+    const cachedVisualMatch = imageFingerprint ? visualMatchCache.get(imageFingerprint) : null
+    if (cachedVisualMatch) {
+      const matchedProduct = cachedVisualMatch.slug ? visualCandidates.find((product) => product.slug === cachedVisualMatch.slug) : null
+      if (matchedProduct) conversationProducts.set(senderId, matchedProduct.slug)
+      const message = cachedVisualMatch.confidence >= 0.72
+        ? buildImageMatchReply(matchedProduct)
+        : 'مش قادر أتأكد من المنتج من اللقطة دي. ممكن تبعت صورة أوضح للقطعة نفسها، أو تقص الصورة بحيث تبان القطعة أكبر؟'
+      const reply = withBrandName(message)
+      rememberReply(senderId, userText, reply, matchedProduct?.slug)
+      return reply
+    }
+    let visionResult
+    let visionError
+    for (const model of MODEL_CANDIDATES) {
+      try {
+        visionResult = await ai.models.generateContent({
+          model,
+          contents: [{ role: 'user', parts: visionParts }],
+          config: { systemInstruction: 'أنت نظام مطابقة صور منتجات. أعد JSON صالحًا فقط ولا تضف أي كلام.' },
+        })
+        break
+      } catch (error) {
+        visionError = error
+        console.warn(`Product image matching request failed (${safeError(error)}).`)
+        if (isGeminiQuotaError(error)) break
+      }
+    }
+    if (!visionResult) {
+      console.warn(`Product image matcher unavailable (${safeError(visionError)}).`)
+      const message = isGeminiQuotaError(visionError)
+        ? 'وصلتني الصورة، لكن رصيد تحليل الصور وصل للحد اليومي. ابعت رابط المنتج مؤقتًا، أو زوّد حصة Gemini في إعدادات الفوترة.'
+        : 'وصلتني الصورة، لكن خدمة تحليل الصور مش متاحة دلوقتي. ابعت اسم المنتج أو جرّب تبعت الصورة بعد شوية.'
+      const reply = withBrandName(message)
+      rememberReply(senderId, userText, reply)
+      return reply
+    }
+    const visualMatch = parseVisualMatch(visionResult.text, visualCandidates)
+    if (!visualMatch) {
+      const reply = withBrandName('وصلتني الصورة، لكن ما قدرتش أطلع منها تطابق واضح. ممكن تبعت صورة أقرب للقطعة نفسها؟')
+      rememberReply(senderId, userText, reply)
+      return reply
+    }
+    if (visualMatch.confidence >= 0.72) {
+      const matchedProduct = visualMatch.slug ? visualCandidates.find((product) => product.slug === visualMatch.slug) : null
+      if (imageFingerprint) {
+        visualMatchCache.set(imageFingerprint, visualMatch)
+        if (visualMatchCache.size > 500) visualMatchCache.delete(visualMatchCache.keys().next().value)
+      }
+      if (matchedProduct) conversationProducts.set(senderId, matchedProduct.slug)
+      const reply = withBrandName(buildImageMatchReply(matchedProduct))
+      rememberReply(senderId, userText, reply, matchedProduct?.slug)
+      return reply
+    }
+    if (imageFingerprint) {
+      visualMatchCache.set(imageFingerprint, visualMatch)
+      if (visualMatchCache.size > 500) visualMatchCache.delete(visualMatchCache.keys().next().value)
+    }
+    const reply = withBrandName('مش قادر أتأكد من المنتج من اللقطة دي. ممكن تبعت صورة أوضح للقطعة نفسها، أو تقص الصورة بحيث تبان القطعة أكبر؟')
+    rememberReply(senderId, userText, reply)
+    return reply
   }
   contents.push({ role: 'user', parts: currentParts })
   let response
@@ -383,6 +463,27 @@ function getAvailableColors(item) {
     ? options.map((option) => (option.rainbow ? 'كل الألوان' : option.name)).filter(Boolean)
     : (item.colors || [])
   return [...new Map(values.map((value) => [normalizeText(value), value])).values()]
+}
+
+function parseVisualMatch(text, catalog) {
+  const json = String(text || '').match(/\{[\s\S]*\}/)?.[0]
+  if (!json) return null
+  try {
+    const result = JSON.parse(json)
+    const confidence = Number(result.confidence)
+    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) return null
+    const slug = result.slug == null ? null : String(result.slug)
+    if (slug && !catalog.some((product) => product.slug === slug)) return null
+    return { slug, confidence }
+  } catch { return null }
+}
+
+function buildImageMatchReply(item) {
+  if (!item) return 'الصورة وصلت، لكن مش لاقي قطعة مطابقة لها ضمن المنتجات الموجودة حاليًا في الموقع.'
+  const currency = item.currency === 'EGP' ? 'جنيه' : item.currency || 'جنيه'
+  const colors = getAvailableColors(item)
+  const sizes = [...new Set(item.sizes || [])]
+  return `أيوه، لقيت المنتج: ${item.title}. سعره ${Number(item.price) || 0} ${currency}. الألوان المتاحة: ${colors.length ? colors.join('، ') : 'مش موضحة في البيانات'}. المقاسات: ${sizes.length ? sizes.join('، ') : 'مش موضحة في البيانات'}. رابط المنتج: ${item.url}`
 }
 
 function buildProductSummaryReply(item, postDescription = '') {
