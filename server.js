@@ -115,6 +115,18 @@ function extractPostImages(attachments, output = []) {
   return [...new Set(output)].slice(0, 4)
 }
 
+function extractAttachmentUrls(attachments = []) {
+  const urls = []
+  for (const attachment of attachments) {
+    const payload = attachment?.payload || {}
+    const elements = Array.isArray(payload.elements) ? payload.elements : []
+    for (const value of [attachment?.url, payload.url, ...elements.flatMap((element) => [element.url, element.default_action?.url, ...(Array.isArray(element.buttons) ? element.buttons : []).map((button) => button.url)])]) {
+      if (typeof value === 'string' && /^https?:\/\//i.test(value)) urls.push(value)
+    }
+  }
+  return [...new Set(urls)]
+}
+
 async function getPostContext(postId) {
   if (!postId) return { text: '', permalink: '', imageUrls: [] }
   const cached = postContextCache.get(postId)
@@ -220,7 +232,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
-  if (match.item && intent) {
+  if (match.item && (intent || match.urls.length || imageUrls.length)) {
     const reply = withBrandName(buildOfflineReply(userText, match, intent))
     rememberReply(senderId, userText, reply, match.item.slug)
     return reply
@@ -488,15 +500,17 @@ async function handleWebhook(body, { dryRun = false } = {}) {
       // Meta sends its own configured welcome. Do not send a second welcome for the same event.
       if (event.postback?.payload === 'WELCOME_MESSAGE') continue
       const text = event.message?.text || event.message?.quick_reply?.payload || event.postback?.title || ''
-      const imageUrls = (event.message?.attachments || []).filter((attachment) => attachment.type === 'image' && attachment.payload?.url).map((attachment) => attachment.payload.url)
-      const hasAttachments = (event.message?.attachments || []).length > 0
+      const attachments = event.message?.attachments || []
+      const imageUrls = attachments.filter((attachment) => attachment.type === 'image' && attachment.payload?.url).map((attachment) => attachment.payload.url)
+      const attachmentUrls = extractAttachmentUrls(attachments)
+      const hasAttachments = attachments.length > 0
       if (!text && !imageUrls.length && !hasAttachments && !event.postback) continue
       console.log('Incoming Messenger event:', { hasText: Boolean(text), attachmentTypes: (event.message?.attachments || []).map((attachment) => attachment.type), hasPostback: Boolean(event.postback) })
       if (dryRun) continue
       const postId = event.message?.reply_to?.mid
       let reply = FALLBACK
       try {
-        const messageText = text || (hasAttachments ? 'العميل أرسل مرفقاً. رحّب به واسأله عن المنتج الذي يريد المساعدة فيه.' : 'العميل ضغط زر تفاعل. رد عليه بلطف واسأله كيف يمكن مساعدته.')
+        const messageText = [text, ...attachmentUrls].filter(Boolean).join('\n') || (hasAttachments ? 'العميل أرسل مرفقاً. رحّب به واسأله عن المنتج الذي يريد المساعدة فيه.' : 'العميل ضغط زر تفاعل. رد عليه بلطف واسأله كيف يمكن مساعدته.')
         reply = await generateSalesReply(senderId, messageText, imageUrls, postId)
       } catch (error) {
         console.error(`AI fallback used (${safeError(error)}).`)
