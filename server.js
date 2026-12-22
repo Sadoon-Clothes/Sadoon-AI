@@ -127,6 +127,14 @@ function extractAttachmentUrls(attachments = []) {
   return [...new Set(urls)]
 }
 
+function imageIdentity(value) {
+  try {
+    const url = new URL(value)
+    const filename = url.searchParams.get('filename')
+    return filename ? `filename:${filename}` : `${url.origin}${url.pathname}?${[...url.searchParams].sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => `${key}=${entry}`).join('&')}`
+  } catch { return String(value || '') }
+}
+
 async function getPostContext(postId) {
   if (!postId) return { text: '', permalink: '', imageUrls: [] }
   const cached = postContextCache.get(postId)
@@ -177,9 +185,9 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   let imageConfirmed = false
   if (imageUrls.length) {
     const textMatch = matchProduct(userText, { postMap: {} })
-    const normalizedImages = imageUrls.map((url) => { try { return new URL(url).pathname } catch { return url } })
+    const normalizedImages = new Set(imageUrls.map(imageIdentity))
     const imageMatch = getCatalog().find((item) => (item.images || []).some((image) => {
-      try { return normalizedImages.includes(new URL(image).pathname) } catch { return normalizedImages.includes(image) }
+      return normalizedImages.has(imageIdentity(image))
     }))
     if (imageMatch) {
       directMatch = { ...directMatch, item: imageMatch, candidates: [imageMatch] }
@@ -505,7 +513,14 @@ async function handleWebhook(body, { dryRun = false } = {}) {
       const attachmentUrls = extractAttachmentUrls(attachments)
       const hasAttachments = attachments.length > 0
       if (!text && !imageUrls.length && !hasAttachments && !event.postback) continue
-      console.log('Incoming Messenger event:', { hasText: Boolean(text), attachmentTypes: (event.message?.attachments || []).map((attachment) => attachment.type), hasPostback: Boolean(event.postback) })
+      console.log('Incoming Messenger event:', {
+        hasText: Boolean(text),
+        attachmentTypes: attachments.map((attachment) => attachment.type),
+        attachmentUrlCount: attachmentUrls.length,
+        includesStoreUrl: attachmentUrls.some((url) => { try { return new URL(url).hostname === 'sadoon.shop' || new URL(url).hostname.endsWith('.sadoon.shop') } catch { return false } }),
+        imageCount: imageUrls.length,
+        hasPostback: Boolean(event.postback),
+      })
       if (dryRun) continue
       const postId = event.message?.reply_to?.mid
       let reply = FALLBACK
