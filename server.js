@@ -160,23 +160,71 @@ async function sendMessengerImages(recipientId, imageUrls) {
   const urls = [...new Set(imageUrls || [])]
   for (const url of urls) {
     try {
-      const response = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const source = await fetch(url, { signal: AbortSignal.timeout(8000) })
+      if (!source.ok || !(source.headers.get('content-type') || '').startsWith('image/')) {
+        console.error(`Messenger image source failed (HTTP ${source.status}, image URL unavailable).`)
+        continue
+      }
+      const imageBytes = await source.arrayBuffer()
+      const form = new FormData()
+      form.set('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }))
+      form.set('filedata', new Blob([imageBytes], { type: 'image/jpeg' }), 'product.jpg')
+      const uploadResponse = await fetch(`https://graph.facebook.com/v21.0/me/message_attachments?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+        method: 'POST', body: form, signal: AbortSignal.timeout(8000),
+      })
+      const uploadResult = await uploadResponse.json().catch(() => ({}))
+      if (!uploadResponse.ok || !uploadResult.attachment_id) {
+        const error = uploadResult.error
+        const detail = [error?.code, error?.error_subcode, error?.message].filter(Boolean).join(': ')
+        console.error(`Messenger image upload failed (HTTP ${uploadResponse.status}${detail ? `, ${detail}` : ''}).`)
+        const directResponse = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: { id: recipientId },
+            messaging_type: 'RESPONSE',
+            message: { attachment: { type: 'image', payload: { url } } },
+          }),
+          signal: AbortSignal.timeout(8000),
+        })
+        if (directResponse.ok) sent += 1
+        else {
+          const result = await directResponse.json().catch(() => ({}))
+          const directError = result.error
+          const directDetail = [directError?.code, directError?.error_subcode, directError?.message].filter(Boolean).join(': ')
+          console.error(`Messenger direct image delivery failed (HTTP ${directResponse.status}${directDetail ? `, ${directDetail}` : ''}).`)
+        }
+        continue
+      }
+      const sendResponse = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           recipient: { id: recipientId },
           messaging_type: 'RESPONSE',
-          message: { attachment: { type: 'image', payload: { url } } },
+          message: { attachment: { type: 'image', payload: { attachment_id: uploadResult.attachment_id } } },
         }),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(8000),
       })
-      if (!response.ok) {
-        let graphError = ''
-        try {
-          const error = (await response.json()).error
-          graphError = [error?.code, error?.error_subcode, error?.message].filter(Boolean).join(': ')
-        } catch {}
-        console.error(`Messenger image send failed (HTTP ${response.status}${graphError ? `, ${graphError}` : ''}).`)
+      if (!sendResponse.ok) {
+        const result = await sendResponse.json().catch(() => ({}))
+        const error = result.error
+        const detail = [error?.code, error?.error_subcode, error?.message].filter(Boolean).join(': ')
+        console.error(`Messenger image delivery failed (HTTP ${sendResponse.status}${detail ? `, ${detail}` : ''}).`)
+        const directResponse = await fetch(`https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: { id: recipientId },
+            messaging_type: 'RESPONSE',
+            message: { attachment: { type: 'image', payload: { url } } },
+          }),
+          signal: AbortSignal.timeout(8000),
+        })
+        if (directResponse.ok) sent += 1
+        else {
+          const directResult = await directResponse.json().catch(() => ({}))
+          const directError = directResult.error
+          const directDetail = [directError?.code, directError?.error_subcode, directError?.message].filter(Boolean).join(': ')
+          console.error(`Messenger direct image delivery failed (HTTP ${directResponse.status}${directDetail ? `, ${directDetail}` : ''}).`)
+        }
       } else sent += 1
     } catch (error) { console.error(`Messenger image send failed (${safeError(error)}).`) }
   }
@@ -912,7 +960,11 @@ async function handleWebhook(body, { dryRun = false } = {}) {
         const product = getCatalog().find((item) => item.slug === productSlug)
         if (product?.images?.length) {
           const messengerImages = product.images.map((_url, index) => getMessengerImageUrl(product, index))
-          await sendMessengerImages(senderId, messengerImages)
+          const sentImages = await sendMessengerImages(senderId, messengerImages)
+          if (sentImages < messengerImages.length) {
+            const imageLinks = messengerImages.map((url, index) => `🖼️ الصورة ${index + 1}: ${url}`).join('\n')
+            await sendMessengerText(senderId, `واجهت مشكلة في إرفاق بعض الصور. تقدر تفتحها من الروابط دي:\n${imageLinks}`)
+          }
         }
       }
     }
