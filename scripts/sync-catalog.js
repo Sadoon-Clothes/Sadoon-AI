@@ -34,7 +34,7 @@ function descriptionText(value) {
 
 function normalize(product, updatedAt, translations = {}) {
   const slug = text(product.slug || product.id).trim()
-  const images = Array.isArray(product.images) ? product.images : product.image ? [product.image] : []
+  const images = Array.isArray(product.images) && product.images.length ? product.images : product.image ? [product.image] : []
   const sizePrices = product.sizePrices && typeof product.sizePrices === 'object' ? product.sizePrices : {}
   const translatedTitle = translations?.ar?.products?.[slug]?.name || product.translations?.ar?.name
   const colorIds = Array.isArray(product.colors) ? product.colors : Array.isArray(product.variants?.colors) ? product.variants.colors : []
@@ -130,6 +130,12 @@ async function main() {
   if (!Array.isArray(products)) throw new Error('Catalog source has no products array')
   const updatedAt = new Date().toISOString()
   const normalizedBySlug = new Map(products.map((product) => normalize(product, updatedAt, source.translations)).filter((product) => product.slug && product.title).map((product) => [product.slug, product]))
+  const previousCatalog = await fs.readFile(path.join(ROOT, 'catalog.json'), 'utf8').then(JSON.parse).catch(() => [])
+  for (const product of normalizedBySlug.values()) {
+    if (product.images.length) continue
+    const previous = previousCatalog.find((entry) => entry.slug === product.slug)
+    if (Array.isArray(previous?.images) && previous.images.length) product.images = previous.images
+  }
   try {
     const overrides = JSON.parse(await fs.readFile(path.join(ROOT, 'catalog.overrides.json'), 'utf8'))
     for (const override of Array.isArray(overrides) ? overrides : []) {

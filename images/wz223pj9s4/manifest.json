@@ -8,5 +8,25 @@
     "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp",
     "file": "images/wz223pj9s4/02.webp",
     "mimeType": "image/webp"
+  },
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797952827466-pb7adp.webp",
+    "file": "images/wz223pj9s4/03.webp",
+    "mimeType": "image/webp"
+  },
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797952867805-5gk56h.webp",
+    "file": "images/wz223pj9s4/04.webp",
+    "mimeType": "image/webp"
+  },
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797952936429-ewg3ym.webp",
+    "file": "images/wz223pj9s4/05.webp",
+    "mimeType": "image/webp"
+  },
+  {
+    "sourceUrl": "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797952975047-kflwrh.webp",
+    "file": "images/wz223pj9s4/06.webp",
+    "mimeType": "image/webp"
   }
 ]

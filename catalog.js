@@ -2,7 +2,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const ROOT = __dirname
-const CATALOG_CACHE_TTL_MS = Math.max(30_000, Number(process.env.CATALOG_CACHE_TTL_MS) || 5 * 60 * 1000)
+const CATALOG_CACHE_TTL_MS = Math.max(30_000, Math.min(60_000, Number(process.env.CATALOG_CACHE_TTL_MS) || 60_000))
 let catalogCache
 let catalogCacheExpiresAt = 0
 let catalogRefreshPromise

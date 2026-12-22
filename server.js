@@ -39,6 +39,7 @@ if (!conversationStores.length) console.warn('Persistent conversation storage is
 const processedEvents = new Map()
 const postContextCache = new Map()
 const visualMatchCache = new Map()
+let runtimeVisualReferences = { key: '', expiresAt: 0, candidates: [], sheets: [] }
 const POST_CONTEXT_TTL_MS = 15 * 60 * 1000
 const POST_MAP_FILE = path.join(__dirname, 'data', 'post-map.json')
 const SIZE_GUIDE = JSON.parse(fs.readFileSync(path.join(__dirname, 'size-guide.json'), 'utf8'))
@@ -346,6 +347,57 @@ function imageIdentity(value) {
   } catch { return String(value || '') }
 }
 
+function escapeSvg(value) {
+  return String(value || '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character])
+}
+
+function catalogImageUrls(product) {
+  const images = Array.isArray(product.images) ? product.images : product.image ? [product.image] : []
+  return images.map((image) => typeof image === 'string' ? image : image?.url || image?.src || '').filter(isTrustedImageUrl)
+}
+
+async function getRuntimeVisualReferences() {
+  const products = getCatalog().map((product) => ({ product, images: catalogImageUrls(product) })).filter(({ images }) => images.length).slice(0, 40)
+  const key = crypto.createHash('sha256').update(JSON.stringify(products.map(({ product, images }) => [product.slug, images[0]]))).digest('hex')
+  if (runtimeVisualReferences.key === key && runtimeVisualReferences.expiresAt > Date.now()) return runtimeVisualReferences
+
+  const references = []
+  for (let offset = 0; offset < products.length; offset += 20) {
+    const batch = products.slice(offset, offset + 20)
+    const downloaded = await Promise.all(batch.map(async ({ product, images }) => {
+      try {
+        const response = await fetch(images[0], { signal: AbortSignal.timeout(4000) })
+        if (!response.ok || !String(response.headers.get('content-type') || '').startsWith('image/')) return null
+        const bytes = Buffer.from(await response.arrayBuffer())
+        if (!bytes.length || bytes.length > 750_000) return null
+        const image = await sharp(bytes).rotate().resize(340, 330, { fit: 'contain', background: '#f5f5f5' }).webp({ quality: 72 }).toBuffer()
+        const label = Buffer.from(`<svg width="360" height="80" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#fff"/><text x="180" y="30" text-anchor="middle" direction="rtl" font-family="Arial,sans-serif" font-size="16" fill="#111">${escapeSvg(product.title)}</text><text x="180" y="58" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#555">${escapeSvg(product.slug)}</text></svg>`)
+        return { product, image, label }
+      } catch (error) {
+        console.warn(`Store image reference unavailable (${product.slug}): ${safeError(error)}.`)
+        return null
+      }
+    }))
+    references.push(...downloaded.filter(Boolean))
+  }
+
+  const candidates = references.map(({ product }) => product)
+  const sheets = []
+  for (let offset = 0; offset < references.length; offset += 4) {
+    const group = references.slice(offset, offset + 4)
+    const composites = []
+    for (const [index, reference] of group.entries()) {
+      const x = (index % 2) * 360
+      const y = Math.floor(index / 2) * 440
+      composites.push({ input: reference.image, left: x + 10, top: y })
+      composites.push({ input: reference.label, left: x, top: y + 360 })
+    }
+    sheets.push(await sharp({ create: { width: 720, height: Math.ceil(group.length / 2) * 440, channels: 3, background: '#f5f5f5' } }).composite(composites).webp({ quality: 75 }).toBuffer())
+  }
+  runtimeVisualReferences = { key, expiresAt: Date.now() + 60_000, candidates, sheets }
+  return runtimeVisualReferences
+}
+
 async function getPostContext(postId) {
   if (!postId) return { text: '', permalink: '', imageUrls: [] }
   const cached = postContextCache.get(postId)
@@ -545,17 +597,9 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   }
   let visualCandidates = []
   if (userImageLoaded && !match.item) {
-    visualCandidates = getCatalog().filter((product) => product.imageFiles?.length).slice(0, 40)
-    const imageRoot = path.resolve(__dirname, 'images') + path.sep
-    const sheets = fs.readdirSync(path.resolve(__dirname, 'images'))
-      .filter((name) => /^catalog-reference-\d+\.webp$/.test(name))
-      .sort()
-      .slice(0, Math.ceil(visualCandidates.length / 4))
-    for (const [index, filename] of sheets.entries()) {
-      const localPath = path.resolve(__dirname, 'images', filename)
-      if (!localPath.startsWith(imageRoot)) continue
-      const bytes = fs.readFileSync(localPath)
-      if (!bytes.length || bytes.length > 750_000) continue
+    const references = await getRuntimeVisualReferences()
+    visualCandidates = references.candidates
+    for (const [index, bytes] of references.sheets.entries()) {
       const productsOnSheet = visualCandidates.slice(index * 4, (index + 1) * 4)
       currentParts.push(
         { text: `لوحة صور مرجعية ${index + 1}. كل مربع فيها عليه اسم ومعرّف المنتج: ${productsOnSheet.map((product) => `${product.title} (${product.slug})`).join('، ')}` },

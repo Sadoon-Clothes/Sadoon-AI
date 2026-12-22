@@ -38,7 +38,7 @@
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516341174-6b5we5.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516373844-6zcp99.webp"
     ],
-    "updatedAt": "2026-12-22T13:59:54.456Z",
+    "updatedAt": "2026-12-22T16:06:55.830Z",
     "imageFiles": [
       {
         "path": "images/h6zpahezf3/01.webp",
@@ -68,7 +68,8 @@
       "رمادي",
       "جملي",
       "كل الألوان",
-      "رمادي"
+      "رمادي",
+      "كحلي"
     ],
     "colorOptions": [
       {
@@ -90,13 +91,18 @@
         "id": "custom-1797527072193",
         "name": "رمادي",
         "rainbow": false
+      },
+      {
+        "id": "custom-1797954269201",
+        "name": "كحلي",
+        "rainbow": false
       }
     ],
     "sizes": [
-      "56-64 M_ 2x"
+      "56-62"
     ],
     "sizePrices": {
-      "56-64 M_ 2x": 1700
+      "56-62": 1700
     },
     "sizeOriginalPrices": {},
     "whatsappUrl": "",
@@ -104,9 +110,10 @@
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797515958960-fj0l4l.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516052733-umw5wt.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797527065344-xalnh8.webp",
-      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516063271-8fka8m.webp"
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797516063271-8fka8m.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797954266208-20s150.webp"
     ],
-    "updatedAt": "2026-12-22T13:59:54.456Z",
+    "updatedAt": "2026-12-22T16:06:55.830Z",
     "imageFiles": [
       {
         "path": "images/yswwuc6y3e/01.webp",
@@ -123,6 +130,10 @@
       {
         "path": "images/yswwuc6y3e/04.webp",
         "mimeType": "image/webp"
+      },
+      {
+        "path": "images/yswwuc6y3e/05.webp",
+        "mimeType": "image/webp"
       }
     ]
   },
@@ -137,13 +148,37 @@
     "discount": 10,
     "currency": "EGP",
     "colors": [
-      "كل الألوان"
+      "كل الألوان",
+      "زيتوني",
+      "أسود",
+      "أزرق متوسط",
+      "لون آخر"
     ],
     "colorOptions": [
       {
         "id": "custom-1797517121360",
         "name": "كل الألوان",
         "rainbow": true
+      },
+      {
+        "id": "custom-1797952837091",
+        "name": "زيتوني",
+        "rainbow": false
+      },
+      {
+        "id": "custom-1797952874497",
+        "name": "أسود",
+        "rainbow": false
+      },
+      {
+        "id": "custom-1797952941798",
+        "name": "أزرق متوسط",
+        "rainbow": false
+      },
+      {
+        "id": "custom-1797952978112",
+        "name": "لون آخر",
+        "rainbow": false
       }
     ],
     "sizes": [
@@ -156,9 +191,13 @@
     "whatsappUrl": "",
     "images": [
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517118447-rgc0z7.webp",
-      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp"
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797517139673-q7zo06.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797952827466-pb7adp.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797952867805-5gk56h.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797952936429-ewg3ym.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797952975047-kflwrh.webp"
     ],
-    "updatedAt": "2026-12-22T13:59:54.456Z",
+    "updatedAt": "2026-12-22T16:06:55.830Z",
     "imageFiles": [
       {
         "path": "images/wz223pj9s4/01.webp",
@@ -166,6 +205,22 @@
       },
       {
         "path": "images/wz223pj9s4/02.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/wz223pj9s4/03.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/wz223pj9s4/04.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/wz223pj9s4/05.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/wz223pj9s4/06.webp",
         "mimeType": "image/webp"
       }
     ]
@@ -208,7 +263,7 @@
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592611650-24g3jx.webp",
       "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797592639044-pckyo4.webp"
     ],
-    "updatedAt": "2026-12-22T13:59:54.456Z",
+    "updatedAt": "2026-12-22T16:06:55.830Z",
     "imageFiles": [
       {
         "path": "images/g7saw973sy/01.webp",
@@ -216,6 +271,55 @@
       },
       {
         "path": "images/g7saw973sy/02.webp",
+        "mimeType": "image/webp"
+      }
+    ]
+  },
+  {
+    "id": "1797953370497",
+    "slug": "hhbuwda5ub",
+    "url": "https://sadoon.shop/product/hhbuwda5ub",
+    "title": "عباية زنط جوخ 1",
+    "description": "ثوب شتوي خامه جوخ",
+    "price": 1800,
+    "originalPrice": 0,
+    "discount": 0,
+    "currency": "EGP",
+    "colors": [
+      "حجري"
+    ],
+    "colorOptions": [
+      {
+        "id": "custom-1797953437489",
+        "name": "حجري",
+        "rainbow": false
+      }
+    ],
+    "sizes": [
+      "56-62"
+    ],
+    "sizePrices": {
+      "56-62": 1800
+    },
+    "sizeOriginalPrices": {},
+    "whatsappUrl": "",
+    "images": [
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797953434717-jpmc01.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797953446291-p9mqxn.webp",
+      "https://clothes-backend-three.vercel.app/api/index?route=image&filename=store-image-1797953456123-fdui1n.webp"
+    ],
+    "updatedAt": "2026-12-22T16:06:55.830Z",
+    "imageFiles": [
+      {
+        "path": "images/hhbuwda5ub/01.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/hhbuwda5ub/02.webp",
+        "mimeType": "image/webp"
+      },
+      {
+        "path": "images/hhbuwda5ub/03.webp",
         "mimeType": "image/webp"
       }
     ]
@@ -249,7 +353,7 @@
     "sizeOriginalPrices": {},
     "whatsappUrl": "",
     "images": [],
-    "updatedAt": "2026-12-22T13:59:54.456Z",
+    "updatedAt": "2026-12-22T16:06:55.830Z",
     "imageFiles": []
   }
 ]
