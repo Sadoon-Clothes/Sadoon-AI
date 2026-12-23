@@ -22,6 +22,7 @@ const ai = GEMINI_API_KEY ? new GoogleGenAI({
 }) : null
 const conversationHistory = new Map()
 const conversationProducts = new Map()
+const orderDrafts = new Map()
 const senderFirstNames = new Map()
 const SENDER_NAME_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const conversationStores = [
@@ -148,6 +149,7 @@ async function loadConversation(senderId) {
   if (!latest) return
   conversationHistory.set(senderId, latest.history.slice(-20))
   if (latest.productSlug) conversationProducts.set(senderId, latest.productSlug)
+  if (latest.orderDraft) orderDrafts.set(senderId, latest.orderDraft)
 }
 
 async function persistConversation(senderId) {
@@ -155,6 +157,7 @@ async function persistConversation(senderId) {
   const conversation = JSON.stringify({
     history: conversationHistory.get(senderId) || [],
     productSlug: conversationProducts.get(senderId) || null,
+    orderDraft: orderDrafts.get(senderId) || null,
     updatedAt: Date.now(),
   })
   const primaryIndex = primaryConversationStoreIndex(senderId)
@@ -362,7 +365,11 @@ function catalogImageUrls(product) {
 }
 
 async function getRuntimeVisualReferences() {
-  const products = getCatalog().map((product) => ({ product, images: catalogImageUrls(product) })).filter(({ images }) => images.length).slice(0, 40)
+  const products = getCatalog()
+    .map((product) => ({ product, images: catalogImageUrls(product) }))
+    .filter(({ images }) => images.length)
+    .sort((left, right) => new Date(right.product.updatedAt || right.product.createdAt || 0) - new Date(left.product.updatedAt || left.product.createdAt || 0))
+    .slice(0, 40)
   const key = crypto.createHash('sha256').update(JSON.stringify(products.map(({ product, images }) => [product.slug, images[0]]))).digest('hex')
   if (runtimeVisualReferences.key === key && runtimeVisualReferences.expiresAt > Date.now()) return runtimeVisualReferences
 
@@ -535,9 +542,30 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     await rememberReply(senderId, userText, reply)
     return reply
   }
-  if (intent?.order && match.item) {
-    const reply = withBrandName(`💬 للطلب على واتساب: ${getProductWhatsAppUrl(match.item)}`)
-    await rememberReply(senderId, userText, reply, match.item.slug)
+  if (intent?.order) {
+    if (!match.item) {
+      if (!imageUrls.length) {
+        if (!orderDrafts.has(senderId)) orderDrafts.set(senderId, { stage: 'product' })
+        const reply = withBrandName('تمام 👌 ابعت اسم المنتج أو رابطه عشان أبدأ أجهز طلبك.')
+        await rememberReply(senderId, userText, reply)
+        return reply
+      }
+    } else {
+      const fromPost = Boolean(postId || fullProduct || imageUrls.length)
+      const draft = createOrderDraft(match.item, fromPost ? 'product-confirm' : 'collecting')
+      orderDrafts.set(senderId, draft)
+      conversationProducts.set(senderId, match.item.slug)
+      const message = fromPost ? buildOrderProductConfirmation(match.item) : advanceOrderDraft(draft, match.item, userText)
+      const reply = withBrandName(message)
+      await rememberReply(senderId, userText, reply, match.item.slug)
+      return reply
+    }
+  }
+  const activeOrderDraft = orderDrafts.get(senderId)
+  if (activeOrderDraft && (!imageUrls.length || match.item)) {
+    const replyText = advanceOrderConversation(senderId, activeOrderDraft, match.item, userText)
+    const reply = withBrandName(replyText)
+    await rememberReply(senderId, userText, reply, activeOrderDraft.slug || match.item?.slug)
     return reply
   }
   if (intent?.contact) {
@@ -691,7 +719,9 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       const matchedProduct = cachedVisualMatch.slug ? visualCandidates.find((product) => product.slug === cachedVisualMatch.slug) : null
       if (matchedProduct) conversationProducts.set(senderId, matchedProduct.slug)
       const message = cachedVisualMatch.confidence >= 0.72
-        ? buildMatchedImageReply(customerText, matchedProduct, previousUserTexts)
+        ? intent?.order && matchedProduct
+          ? (() => { const draft = createOrderDraft(matchedProduct, 'product-confirm'); orderDrafts.set(senderId, draft); return buildOrderProductConfirmation(matchedProduct) })()
+          : buildMatchedImageReply(customerText, matchedProduct, previousUserTexts)
         : 'مش قادر أتأكد من المنتج من اللقطة دي. ممكن تبعت صورة أوضح للقطعة نفسها، أو تقص الصورة بحيث تبان القطعة أكبر؟'
       const reply = withBrandName(message)
       await rememberReply(senderId, userText, reply, matchedProduct?.slug)
@@ -734,7 +764,10 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
         if (visualMatchCache.size > 500) visualMatchCache.delete(visualMatchCache.keys().next().value)
       }
       if (matchedProduct) conversationProducts.set(senderId, matchedProduct.slug)
-      const reply = withBrandName(buildMatchedImageReply(customerText, matchedProduct, previousUserTexts))
+      const message = intent?.order && matchedProduct
+        ? (() => { const draft = createOrderDraft(matchedProduct, 'product-confirm'); orderDrafts.set(senderId, draft); return buildOrderProductConfirmation(matchedProduct) })()
+        : buildMatchedImageReply(customerText, matchedProduct, previousUserTexts)
+      const reply = withBrandName(message)
       await rememberReply(senderId, userText, reply, matchedProduct?.slug)
       return reply
     }
@@ -947,13 +980,139 @@ function buildContactReply(mode, item = null, userText = '') {
   if (mode === 'whatsapp') return `للشات على واتساب: ${whatsappUrl}`
   return `للتواصل:\n📞 اتصال: ${CONTACT_PHONE_NUMBER}\n💬 واتساب: ${whatsappUrl}`
 }
-function getProductWhatsAppUrl(item, requestedSize = '') {
+
+function createOrderDraft(item, stage = 'collecting') {
+  const sizes = [...new Set(item.sizes || [])]
+  const colors = [...new Set(getAvailableColors(item))]
+  return {
+    stage,
+    slug: item.slug,
+    size: sizes.length === 1 ? sizes[0] : '',
+    color: colors.length === 1 ? colors[0] : '',
+  }
+}
+
+function buildOrderProductConfirmation(item) {
+  const sizes = [...new Set(item.sizes || [])]
+  const colors = [...new Set(getAvailableColors(item))]
+  return [
+    `🧥 المنتج اللي في المنشور: ${item.title}`,
+    `💰 السعر: ${getPriceText(item)}`,
+    sizes.length ? `📏 المقاسات: ${formatAvailableSizes(sizes)}` : '',
+    colors.length ? `🎨 الألوان: ${colors.join('، ')}` : '',
+    'ده المنتج اللي تقصده؟ أكدلي عشان أكمل الطلب.',
+  ].filter(Boolean).join('\n')
+}
+
+function isOrderConfirmation(text) {
+  return /^(?:اه|ايوه|أيوه|تمام|موافق|مظبوط|صح|اكيد|أكيد|أكد|اكد|yes|ok|okay)(?:\s|$|[.!؟])/i.test(normalizeText(text).trim())
+}
+
+function isOrderRejection(text) {
+  return /^(?:لا|لأ|مش ده|مش دي|غلط|no)(?:\s|$|[.!؟])/i.test(normalizeText(text).trim())
+}
+
+function getOrderOptionFromText(options, text, kind) {
+  const query = normalizeText(text)
+  for (const option of options) {
+    const normalized = normalizeText(option)
+    if (normalized && (query.includes(normalized) || normalized.split(' ').filter(Boolean).every((word) => query.split(' ').includes(word)))) return option
+    if (kind === 'size') {
+      const range = normalized.match(/(?:^| )(\d{1,3}) (\d{1,3})(?: |$)/)
+      const requested = query.match(/(?:^| )(\d{1,3})(?: |$)/)
+      if (range && requested && Number(requested[1]) >= Number(range[1]) && Number(requested[1]) <= Number(range[2])) return option
+    }
+    if (kind === 'color') {
+      const canonical = COLOR_CANONICAL[normalizeText(option)]
+      if (canonical && query.split(' ').includes(canonical)) return option
+    }
+  }
+  return ''
+}
+
+function buildOrderNextStep(draft, item) {
+  const sizes = [...new Set(item.sizes || [])]
+  const colors = [...new Set(getAvailableColors(item))]
+  const missing = []
+  if (sizes.length > 1 && !draft.size) missing.push(`المقاس (${formatAvailableSizes(sizes)})`)
+  if (colors.length > 1 && !draft.color) missing.push(`اللون (${colors.join('، ')})`)
+  if (missing.length) return `تحب أنهي ${missing.join(' و')}؟`
+  draft.stage = 'confirm-order'
+  const lines = [
+    'مراجعة الطلب:',
+    `🧥 المنتج: ${item.title}`,
+    draft.size ? `📏 المقاس: ${draft.size}` : '',
+    draft.color ? `🎨 اللون: ${draft.color}` : '',
+    `💰 السعر: ${getPriceText(item, draft.size || undefined)}`,
+    'كده تمام؟ لو محتاج تغيّر حاجة اكتبها، ولو موافق قول أكد الطلب.',
+  ]
+  return lines.filter(Boolean).join('\n')
+}
+
+function advanceOrderDraft(draft, item, text) {
+  if (!item) return 'ابعت اسم المنتج أو رابطه عشان أقدر أكمل الطلب.'
+  draft.slug = item.slug
+  const sizes = [...new Set(item.sizes || [])]
+  const colors = [...new Set(getAvailableColors(item))]
+  if (sizes.length === 1 && !draft.size) draft.size = sizes[0]
+  if (colors.length === 1 && !draft.color) draft.color = colors[0]
+  const chosenSize = getOrderOptionFromText(sizes, text, 'size')
+  const chosenColor = getOrderOptionFromText(colors, text, 'color')
+  if (chosenSize) draft.size = chosenSize
+  if (chosenColor) draft.color = chosenColor
+  return buildOrderNextStep(draft, item)
+}
+
+function advanceOrderConversation(senderId, draft, matchedItem, text) {
+  const item = matchedItem || getCatalog().find((product) => product.slug === draft.slug)
+  if (draft.stage === 'product') {
+    if (!matchedItem) return 'ابعت اسم المنتج أو رابطه، ولو تقدر اكتب المقاس واللون اللي عايزهم.'
+    Object.assign(draft, createOrderDraft(matchedItem, 'collecting'))
+    conversationProducts.set(senderId, matchedItem.slug)
+    return advanceOrderDraft(draft, matchedItem, text)
+  }
+  if (!item) {
+    orderDrafts.delete(senderId)
+    return 'مش لاقي المنتج في بيانات المتجر. ابعت اسمه أو رابطه من الموقع ونبدأ من جديد.'
+  }
+  if (matchedItem && matchedItem.slug !== draft.slug) {
+    Object.assign(draft, createOrderDraft(matchedItem, 'collecting'))
+    conversationProducts.set(senderId, matchedItem.slug)
+    return advanceOrderDraft(draft, matchedItem, text)
+  }
+  if (draft.stage === 'product-confirm') {
+    if (isOrderRejection(text)) {
+      orderDrafts.delete(senderId)
+      return 'ولا يهمك. ابعت اسم المنتج اللي تقصده أو رابطه من الموقع.'
+    }
+    if (!isOrderConfirmation(text)) return `${buildOrderProductConfirmation(item)}\nاكتب «أيوه» للتأكيد أو ابعت اسم المنتج الصحيح.`
+    draft.stage = 'collecting'
+  }
+  const changingSize = getOrderOptionFromText(item.sizes || [], text, 'size')
+  const changingColor = getOrderOptionFromText(getAvailableColors(item), text, 'color')
+  if (draft.stage === 'confirm-order' && /مقاس|المقاس/.test(normalizeText(text)) && /غير|بدل|عايز|عاوزه|عاوز|خلي/.test(normalizeText(text)) && !changingSize) {
+    return `المقاس ده مش ظاهر ضمن المتاح. المقاسات المتاحة: ${formatAvailableSizes(item.sizes || [])}.`
+  }
+  if (draft.stage === 'confirm-order' && /لون|اللون/.test(normalizeText(text)) && /غير|بدل|عايز|عاوزه|عاوز|خلي/.test(normalizeText(text)) && !changingColor) {
+    const colors = getAvailableColors(item)
+    return `اللون ده مش ظاهر ضمن المتاح. الألوان المتاحة: ${colors.join('، ')}.`
+  }
+  if (draft.stage === 'confirm-order' && isOrderConfirmation(text) && !changingSize && !changingColor) {
+    orderDrafts.delete(senderId)
+    return `تمام 👌 كمل طلبك على واتساب من هنا:\n${getProductWhatsAppUrl(item, draft.size, draft.color)}`
+  }
+  if (draft.stage === 'confirm-order' && (isOrderRejection(text) || changingSize || changingColor)) draft.stage = 'collecting'
+  return advanceOrderDraft(draft, item, text)
+}
+
+function getProductWhatsAppUrl(item, requestedSize = '', requestedColor = '') {
   let url
   try { url = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
   catch { url = new URL('https://wa.me/201149136865') }
   const lines = [`عاوز اطلب المنتج: ${item.title}`]
   if (requestedSize) lines.push(`المقاس المطلوب: ${requestedSize}`)
-  lines.push(`السعر: ${getPriceText(item)}`, `رابط المنتج: ${item.url}`, `رقم المنتج: ${item.id}`)
+  if (requestedColor) lines.push(`اللون المطلوب: ${requestedColor}`)
+  lines.push(`السعر: ${getPriceText(item, requestedSize || undefined)}`, `رابط المنتج: ${item.url}`, `رقم المنتج: ${item.id}`)
   url.searchParams.set('text', lines.join('\n'))
   return url.toString()
 }
