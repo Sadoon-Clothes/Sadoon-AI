@@ -48,6 +48,7 @@ const BRAND_NAME = 'سعدون'
 const STORE_INFO = getSafeInfo()
 const SITE_URL = process.env.SITE_URL || STORE_INFO.websiteUrl || 'https://sadoon.shop'
 const WHATSAPP_PURCHASE_URL = process.env.WHATSAPP_PURCHASE_URL || STORE_INFO.whatsappUrl || 'https://wa.me/201149136865'
+const CONTACT_PHONE_NUMBER = '+201064061023'
 const FALLBACK = `مش قادر أحدد المنتج من البيانات المتاحة | ابعت اسم المنتج أو رابطه | رابط الموقع: ${SITE_URL} | واتساب: ${WHATSAPP_PURCHASE_URL}`
 const COLOR_CANONICAL = {
   اسود: 'black', سودا: 'black', ابيض: 'white', بيضا: 'white', احمر: 'red', حمرا: 'red', ازرق: 'blue', زرقا: 'blue',
@@ -534,6 +535,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     await rememberReply(senderId, userText, reply)
     return reply
   }
+  if (intent?.contact) {
+    const reply = withBrandName(buildContactReply(intent.contact, match.item))
+    await rememberReply(senderId, userText, reply, match.item?.slug)
+    return reply
+  }
   if (intent && !match.item && !fullProduct && !imageUrls.length) {
     if (intent.shipping) {
       const otherIntent = { ...intent, shipping: false }
@@ -759,7 +765,12 @@ function getProductIntent(userText) {
   const photos = /صور|صوره|الصوره|image|photo|gallery/.test(text)
   const availabilityMention = /متاح|متوفر|موجود|availability|available/.test(text)
   const availabilityIsAboutPhotos = photos && /(?:الصور?|صوره).{0,16}(?:متاح|متوفر|موجود)|(?:متاح|متوفر|موجود).{0,16}(?:الصور?|صوره)/.test(text)
+  const asksPhone = /اتصال|اتصل|مكالمه|مكالمة|كلمني|كلموني|كلمنا|اكلم|كلم|phone|call/.test(text)
+  const asksWhatsApp = /واتساب|واتس|شات|chat|whatsapp|راسل|رساله|رسالة/.test(text)
+  const asksContact = /تواصل|التواصل|رقم.{0,12}(?:تليفون|هاتف|تواصل)|رقمك|رقمكم|الهاتف|التليفون|الموبايل|contact/.test(text)
+  const contact = asksPhone && !asksWhatsApp ? 'phone' : asksWhatsApp && !asksPhone ? 'whatsapp' : asksContact || (asksPhone && asksWhatsApp) ? 'both' : null
   const intent = {
+    contact,
     price: /سعر|بكام|بكم|كام|تكلف|غالي|خصم|تخفيض|price|cost|discount/.test(text),
     size: /مقاس|مقاسي|مقاسات|size/.test(text),
     weight: /وزن|وزني|وزنه|وزنها|كيلو|كجم|كغ|\bkg\b|weight/.test(text),
@@ -921,6 +932,12 @@ function displayPriceAmount(amount) {
   return value > 0 && Number.isInteger(value) && value % 10 === 0 ? value - 1 : value
 }
 
+function buildContactReply(mode, item = null) {
+  const context = item ? ` بخصوص ${item.title}:` : ':'
+  if (mode === 'phone') return `للاتصال${context} ${CONTACT_PHONE_NUMBER}`
+  if (mode === 'whatsapp') return `للشات على واتساب${context} ${item ? getProductWhatsAppUrl(item) : WHATSAPP_PURCHASE_URL}`
+  return `للتواصل${context}\n📞 اتصال: ${CONTACT_PHONE_NUMBER}\n💬 واتساب: ${item ? getProductWhatsAppUrl(item) : WHATSAPP_PURCHASE_URL}`
+}
 function getProductWhatsAppUrl(item, requestedSize = '') {
   let url
   try { url = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
