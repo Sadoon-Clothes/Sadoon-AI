@@ -529,10 +529,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     }
   }
   const intent = getProductIntent(customerText)
+  const productChangeRequest = isOrderProductChangeRequest(customerText)
   const previousUserTexts = history.filter((turn) => turn.role === 'user').map((turn) => turn.content).reverse()
   const previousProductSlug = !fullProduct && conversationProducts.get(senderId)
   const contextFollowUp = !intent && isBareContextFollowUp(userText) && previousProductSlug
-  const previousSlug = (intent || contextFollowUp) && previousProductSlug
+  const previousSlug = !productChangeRequest && (intent || contextFollowUp) && previousProductSlug
   const hasStrongReference = Boolean(postId || directMatch.urls.length || directMatch.item)
   const match = directMatch.item && (hasStrongReference || !previousSlug) ? directMatch : previousSlug
     ? { ...directMatch, item: getCatalog().find((item) => item.slug === previousSlug) || null }
@@ -542,11 +543,27 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     await rememberReply(senderId, userText, reply)
     return reply
   }
+  if (productChangeRequest && orderDrafts.has(senderId)) {
+    const requestedProduct = matchProduct(customerText, { postMap: {} }).item
+    if (requestedProduct) {
+      const draft = createOrderDraft(requestedProduct, 'collecting')
+      orderDrafts.set(senderId, draft)
+      conversationProducts.set(senderId, requestedProduct.slug)
+      const reply = withBrandName(advanceOrderDraft(draft, requestedProduct, customerText))
+      await rememberReply(senderId, userText, reply, requestedProduct.slug)
+      return reply
+    }
+    orderDrafts.set(senderId, { stage: 'product' })
+    conversationProducts.delete(senderId)
+    const reply = withBrandName('تمام، نبدأ بمنتج جديد 👌 ابعت اسم المنتج أو رابطه، واكتب المقاس واللون لو عارفهم.')
+    await rememberReply(senderId, userText, reply)
+    return reply
+  }
   if (intent?.order) {
     if (!match.item) {
       if (!imageUrls.length) {
         if (!orderDrafts.has(senderId)) orderDrafts.set(senderId, { stage: 'product' })
-        const reply = withBrandName('تمام 👌 ابعت اسم المنتج أو رابطه عشان أبدأ أجهز طلبك.')
+        const reply = withBrandName('تمام 👌 اكتب اسم المنتج أو رابطه، والمقاس واللون اللي تحبهم لو عارفهم، عشان أجهز طلبك.')
         await rememberReply(senderId, userText, reply)
         return reply
       }
@@ -1012,6 +1029,11 @@ function isOrderRejection(text) {
   return /^(?:لا|لأ|مش ده|مش دي|غلط|no)(?:\s|$|[.!؟])/i.test(normalizeText(text).trim())
 }
 
+function isOrderProductChangeRequest(text) {
+  const normalized = normalizeText(text)
+  return /(?:غير|بدل|تغيير|تبديل).{0,24}(?:المنتج|منتج|القطعه|قطعه)|(?:منتج|قطعه).{0,16}(?:جديد|تاني|اخر|غيره)|(?:جديد|تاني|اخر).{0,16}(?:منتج|قطعه)|(?:عايز|عاوزه|عاوز|محتاج) غيره/.test(normalized)
+}
+
 function getOrderOptionFromText(options, text, kind) {
   const query = normalizeText(text)
   for (const option of options) {
@@ -1028,6 +1050,13 @@ function getOrderOptionFromText(options, text, kind) {
     }
   }
   return ''
+}
+
+function hasOrderSelectionValue(text, kind) {
+  const words = normalizeText(text).split(' ').filter(Boolean)
+  const filler = new Set(['غير', 'اغير', 'غيرلي', 'بدل', 'تغيير', 'تبديل', 'عايز', 'عاوزه', 'عاوز', 'محتاج', 'خلي', 'اختار', 'اختاري', 'لون', 'اللون', 'مقاس', 'المقاس', 'الى', 'في', 'لي', 'ل'])
+  if (kind === 'color') filler.add('الوان')
+  return words.some((word) => !filler.has(word))
 }
 
 function buildOrderNextStep(draft, item) {
@@ -1091,10 +1120,12 @@ function advanceOrderConversation(senderId, draft, matchedItem, text) {
   const changingSize = getOrderOptionFromText(item.sizes || [], text, 'size')
   const changingColor = getOrderOptionFromText(getAvailableColors(item), text, 'color')
   if (draft.stage === 'confirm-order' && /مقاس|المقاس/.test(normalizeText(text)) && /غير|بدل|عايز|عاوزه|عاوز|خلي/.test(normalizeText(text)) && !changingSize) {
+    if (!hasOrderSelectionValue(text, 'size')) return `تمام، اختار المقاس اللي تحبه: ${formatAvailableSizes(item.sizes || [])}.`
     return `المقاس ده مش ظاهر ضمن المتاح. المقاسات المتاحة: ${formatAvailableSizes(item.sizes || [])}.`
   }
   if (draft.stage === 'confirm-order' && /لون|اللون/.test(normalizeText(text)) && /غير|بدل|عايز|عاوزه|عاوز|خلي/.test(normalizeText(text)) && !changingColor) {
     const colors = getAvailableColors(item)
+    if (!hasOrderSelectionValue(text, 'color')) return `تمام، اختار اللون اللي تحبه: ${colors.join('، ')}.`
     return `اللون ده مش ظاهر ضمن المتاح. الألوان المتاحة: ${colors.join('، ')}.`
   }
   if (draft.stage === 'confirm-order' && isOrderConfirmation(text) && !changingSize && !changingColor) {
