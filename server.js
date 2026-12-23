@@ -535,8 +535,13 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     await rememberReply(senderId, userText, reply)
     return reply
   }
+  if (intent?.order && match.item) {
+    const reply = withBrandName(`💬 للطلب على واتساب: ${getProductWhatsAppUrl(match.item)}`)
+    await rememberReply(senderId, userText, reply, match.item.slug)
+    return reply
+  }
   if (intent?.contact) {
-    const reply = withBrandName(buildContactReply(intent.contact, match.item))
+    const reply = withBrandName(buildContactReply(intent.contact, match.item, customerText))
     await rememberReply(senderId, userText, reply, match.item?.slug)
     return reply
   }
@@ -768,8 +773,10 @@ function getProductIntent(userText) {
   const asksPhone = /اتصال|اتصل|مكالمه|مكالمة|كلمني|كلموني|كلمنا|اكلم|كلم|phone|call/.test(text)
   const asksWhatsApp = /واتساب|واتس|شات|chat|whatsapp|راسل|رساله|رسالة/.test(text)
   const asksContact = /تواصل|التواصل|رقم.{0,12}(?:تليفون|هاتف|تواصل)|رقمك|رقمكم|الهاتف|التليفون|الموبايل|contact/.test(text)
+  const order = /(?:عايز|عاوزه|عاوز|اريد|محتاج|نفسي)? ?(?:اطلب|اشتري|احجز)|طلب(?:ي|ه|ها)? للمنتج|order|buy/.test(text)
   const contact = asksPhone && !asksWhatsApp ? 'phone' : asksWhatsApp && !asksPhone ? 'whatsapp' : asksContact || (asksPhone && asksWhatsApp) ? 'both' : null
   const intent = {
+    order,
     contact,
     price: /سعر|بكام|بكم|كام|تكلف|غالي|خصم|تخفيض|price|cost|discount/.test(text),
     size: /مقاس|مقاسي|مقاسات|size/.test(text),
@@ -932,11 +939,13 @@ function displayPriceAmount(amount) {
   return value > 0 && Number.isInteger(value) && value % 10 === 0 ? value - 1 : value
 }
 
-function buildContactReply(mode, item = null) {
-  const context = item ? ` بخصوص ${item.title}:` : ':'
-  if (mode === 'phone') return `للاتصال${context} ${CONTACT_PHONE_NUMBER}`
-  if (mode === 'whatsapp') return `للشات على واتساب${context} ${item ? getProductWhatsAppUrl(item) : WHATSAPP_PURCHASE_URL}`
-  return `للتواصل${context}\n📞 اتصال: ${CONTACT_PHONE_NUMBER}\n💬 واتساب: ${item ? getProductWhatsAppUrl(item) : WHATSAPP_PURCHASE_URL}`
+function buildContactReply(mode, item = null, userText = '') {
+  const text = normalizeText(userText)
+  const explicitProductOrder = item && /(?:عايز|عاوزه|عاوز|اريد|محتاج|نفسي)? ?(?:اطلب|اشتري|احجز)|طلب(?:ي|ه|ها)? للمنتج|order|buy/.test(text)
+  const whatsappUrl = explicitProductOrder ? getProductWhatsAppUrl(item) : WHATSAPP_PURCHASE_URL
+  if (mode === 'phone') return `للاتصال: ${CONTACT_PHONE_NUMBER}`
+  if (mode === 'whatsapp') return `للشات على واتساب: ${whatsappUrl}`
+  return `للتواصل:\n📞 اتصال: ${CONTACT_PHONE_NUMBER}\n💬 واتساب: ${whatsappUrl}`
 }
 function getProductWhatsAppUrl(item, requestedSize = '') {
   let url
