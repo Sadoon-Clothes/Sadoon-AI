@@ -496,6 +496,7 @@ function savePostMapping(postId, text) {
 async function generateSalesReply(senderId, userText, imageUrls = [], postId, { fullProduct = false, postDescription = '', attachmentProduct = false, customerText = userText } = {}) {
   await loadConversation(senderId)
   const history = conversationHistory.get(senderId) || []
+  restoreConfirmedOrderDraft(senderId, history, customerText || userText)
   if (!fullProduct && isGreeting(userText)) {
     const firstName = await getSenderFirstName(senderId)
     const greeting = firstName ? `أهلاً يا ${firstName} 👋` : 'أهلاً بيك 👋'
@@ -1045,7 +1046,20 @@ function buildOrderProductConfirmation(item) {
 }
 
 function isOrderConfirmation(text) {
-  return /^(?:اه|ايوه|أيوه|تمام|موافق|مظبوط|صح|اكيد|أكيد|أكد|اكد|yes|ok|okay)(?:\s|$|[.!؟])/i.test(normalizeText(text).trim())
+  return /^(?:(?:اه|ايوه|تمام|موافق|مظبوط|صح|اكيد|yes|ok|okay)(?:\s+(?:كدا|كده|تمام|الطلب|موافق|اكد))*|(?:كدا|كده)\s+تمام|اكد(?:\s+الطلب)?|خلاص(?:\s+تمام)?)$/i.test(normalizeText(text).trim())
+}
+
+function restoreConfirmedOrderDraft(senderId, history, text) {
+  if (orderDrafts.has(senderId) || !isOrderConfirmation(text)) return
+  const previousReply = [...history].reverse().find((turn) => turn.role === 'assistant')
+  if (!previousReply || !/مراجعة الطلب/.test(previousReply.content)) return
+  const slug = previousReply.productSlug || conversationProducts.get(senderId)
+  const item = getCatalog().find((product) => product.slug === slug)
+  if (!item) return
+  const size = previousReply.content.match(/المقاس:\s*([^\n]+)/)?.[1]?.trim() || ''
+  const color = previousReply.content.match(/اللون:\s*([^\n]+)/)?.[1]?.trim() || ''
+  orderDrafts.set(senderId, { ...createOrderDraft(item, 'confirm-order'), size, color })
+  conversationProducts.set(senderId, item.slug)
 }
 
 function isOrderRejection(text) {
