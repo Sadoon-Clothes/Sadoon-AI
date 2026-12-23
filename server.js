@@ -1046,7 +1046,10 @@ function buildOrderProductConfirmation(item) {
 }
 
 function isOrderConfirmation(text) {
-  return /^(?:(?:اه|ايوه|تمام|موافق|مظبوط|صح|اكيد|yes|ok|okay)(?:\s+(?:كدا|كده|تمام|الطلب|موافق|اكد))*|(?:كدا|كده)\s+تمام|اكد(?:\s+الطلب)?|خلاص(?:\s+تمام)?)$/i.test(normalizeText(text).trim())
+  const normalized = normalizeText(text).trim()
+  if (/^(?:لا|لأ|مش|لسه|استنى|متأكدش|مش موافق|مش تمام)(?:\s|$)/.test(normalized)) return false
+  if (/(?:بس|لكن|غير|اغير|بدل|محتاج|عايز|عاوزه|عاوز|السعر|غالي|اللون|لون|المقاس|مقاس|منتج)/.test(normalized)) return false
+  return /^(?:(?:انا\s+)?(?:اه|ايوه|تمام|موافق|ماشي|مظبوط|صح|اكيد|خلاص|yes|ok|okay)(?:\s|$)|(?:كدا|كده)\s+تمام(?:\s|$)|اكد(?:\s+الطلب)?(?:\s|$))/.test(normalized)
 }
 
 function restoreConfirmedOrderDraft(senderId, history, text) {
@@ -1119,7 +1122,7 @@ function matchOrderProduct(text) {
 
 function hasOrderSelectionValue(text, kind) {
   const words = normalizeText(text).split(' ').filter(Boolean)
-  const filler = new Set(['غير', 'اغير', 'غيرلي', 'بدل', 'تغيير', 'تبديل', 'عايز', 'عاوزه', 'عاوز', 'محتاج', 'خلي', 'اختار', 'اختاري', 'لون', 'اللون', 'مقاس', 'المقاس', 'الى', 'في', 'لي', 'ل'])
+  const filler = new Set(['غير', 'اغير', 'غيرلي', 'بدل', 'تغيير', 'تبديل', 'عايز', 'عاوزه', 'عاوز', 'محتاج', 'خلي', 'اختار', 'اختاري', 'تمام', 'كدا', 'كده', 'انا', 'من', 'فضلك', 'لون', 'اللون', 'مقاس', 'المقاس', 'الى', 'في', 'لي', 'ل'])
   if (kind === 'color') filler.add('الوان')
   return words.some((word) => !filler.has(word))
 }
