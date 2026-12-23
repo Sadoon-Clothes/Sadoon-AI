@@ -529,7 +529,8 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     }
   }
   const intent = getProductIntent(customerText)
-  const productChangeRequest = isOrderProductChangeRequest(customerText)
+  const customerMessage = customerText || userText
+  const productChangeRequest = isOrderProductChangeRequest(customerMessage)
   const previousUserTexts = history.filter((turn) => turn.role === 'user').map((turn) => turn.content).reverse()
   const previousProductSlug = !fullProduct && conversationProducts.get(senderId)
   const contextFollowUp = !intent && isBareContextFollowUp(userText) && previousProductSlug
@@ -538,13 +539,8 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   const match = directMatch.item && (hasStrongReference || !previousSlug) ? directMatch : previousSlug
     ? { ...directMatch, item: getCatalog().find((item) => item.slug === previousSlug) || null }
     : directMatch
-  if (fullProduct && !match.item) {
-    const reply = withBrandName(FALLBACK)
-    await rememberReply(senderId, userText, reply)
-    return reply
-  }
-  if (productChangeRequest && orderDrafts.has(senderId)) {
-    const requestedProduct = matchProduct(customerText, { postMap: {} }).item
+  if (productChangeRequest) {
+    const requestedProduct = matchProduct(customerMessage, { postMap: {} }).item
     if (requestedProduct) {
       const draft = createOrderDraft(requestedProduct, 'collecting')
       orderDrafts.set(senderId, draft)
@@ -556,6 +552,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     orderDrafts.set(senderId, { stage: 'product' })
     conversationProducts.delete(senderId)
     const reply = withBrandName('تمام، نبدأ بمنتج جديد 👌 ابعت اسم المنتج أو رابطه، واكتب المقاس واللون لو عارفهم.')
+    await rememberReply(senderId, userText, reply)
+    return reply
+  }
+  if (fullProduct && !match.item) {
+    const reply = withBrandName(FALLBACK)
     await rememberReply(senderId, userText, reply)
     return reply
   }
@@ -1031,7 +1032,14 @@ function isOrderRejection(text) {
 
 function isOrderProductChangeRequest(text) {
   const normalized = normalizeText(text)
-  return /(?:غير|بدل|تغيير|تبديل).{0,24}(?:المنتج|منتج|القطعه|قطعه)|(?:منتج|قطعه).{0,16}(?:جديد|تاني|اخر|غيره)|(?:جديد|تاني|اخر).{0,16}(?:منتج|قطعه)|(?:عايز|عاوزه|عاوز|محتاج) غيره/.test(normalized)
+  return /(?:غير|بدل|تغيير|تبديل).{0,24}(?:المنتج|منتج|القطعه|قطعه)|(?:منتج|قطعه|طلب|اوردر).{0,16}(?:جديد|تاني|اخر|غيره)|(?:جديد|تاني|اخر).{0,16}(?:منتج|قطعه|طلب|اوردر)|(?:عايز|عاوزه|عاوز|محتاج) غيره/.test(normalized)
+}
+
+function isOrderGenericChangeRequest(text) {
+  const normalized = normalizeText(text)
+  const asksToChange = /(?:محتاج|عايز|عاوزه|عاوز|اريد).{0,16}(?:اغير|غير|تغيير|تبديل)|(?:اغير|غير|تغيير|تبديل).{0,16}(?:حاجه|شيء|حاجه تانيه)/.test(normalized)
+  const namesField = /منتج|قطعه|مقاس|لون/.test(normalized)
+  return asksToChange && !namesField
 }
 
 function getOrderOptionFromText(options, text, kind) {
@@ -1093,6 +1101,9 @@ function advanceOrderDraft(draft, item, text) {
 }
 
 function advanceOrderConversation(senderId, draft, matchedItem, text) {
+  if (draft.stage === 'confirm-order' && isOrderGenericChangeRequest(text)) {
+    return 'أكيد 👌 تحب تغيّر المنتج، ولا المقاس، ولا اللون؟'
+  }
   const item = matchedItem || getCatalog().find((product) => product.slug === draft.slug)
   if (draft.stage === 'product') {
     if (!matchedItem) return 'ابعت اسم المنتج أو رابطه، ولو تقدر اكتب المقاس واللون اللي عايزهم.'
