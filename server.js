@@ -599,7 +599,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     return reply
   }
   const activeOrderDraft = orderDrafts.get(senderId)
-  if (activeOrderDraft && (!imageUrls.length || match.item)) {
+  if (activeOrderDraft && !fullProduct && (!imageUrls.length || match.item)) {
     const replyText = advanceOrderConversation(senderId, activeOrderDraft, match.item, userText)
     const reply = withBrandName(replyText)
     await rememberReply(senderId, userText, reply, activeOrderDraft.slug || match.item?.slug)
@@ -608,6 +608,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   if (intent?.contact) {
     const reply = withBrandName(buildContactReply(intent.contact, match.item, customerText))
     await rememberReply(senderId, userText, reply, match.item?.slug)
+    return reply
+  }
+  if (fullProduct && match.item) {
+    const reply = withBrandName(buildProductSummaryReply(match.item, postDescription))
+    await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
   if (intent && !match.item && !fullProduct && !imageUrls.length) {
@@ -656,11 +661,6 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     const whatsapp = item ? `واتساب: ${getProductWhatsAppUrl(item)}` : ''
     const reply = withBrandName([price, 'بخصوص السعر النهائي أو الفصال، سوف يتم تحويلك إلى أحد ممثلي الصفحة، انتظر الرد قريباً', link, whatsapp].filter(Boolean).join(' | '))
     await rememberReply(senderId, userText, reply, item?.slug)
-    return reply
-  }
-  if (fullProduct && match.item) {
-    const reply = withBrandName(buildProductSummaryReply(match.item, postDescription))
-    await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
   if (match.item && (intent || match.urls.length || imageUrls.length || attachmentProduct)) {
@@ -1451,8 +1451,12 @@ async function handleWebhook(body, { dryRun = false } = {}) {
         let reply = FALLBACK
         try {
           const commentIntent = getProductIntent(message)
+          const postProductMatch = matchProduct(postText, { postMap: {} })
+          const postHasProductUrl = Boolean(postProductMatch.item && postProductMatch.urls.some((url) => {
+            return url === postProductMatch.item.url || url.includes(`/${postProductMatch.item.slug}`)
+          }))
           reply = await generateSalesReply(senderId, `${postText}\n${message}`, postContext.imageUrls, postId, {
-            fullProduct: !commentIntent,
+            fullProduct: !commentIntent || postHasProductUrl,
             postDescription: postText,
             customerText: message,
           })
