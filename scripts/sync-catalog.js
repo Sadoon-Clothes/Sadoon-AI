@@ -41,9 +41,9 @@ function normalize(product, updatedAt, translations = {}) {
   const colorOptions = colorIds.map((entry) => {
     const id = text(entry?.id || entry?.name || entry)
     const details = product.colorDetails?.[id] || {}
-    const name = (details.rainbow === true || details.rainbow === 'true')
+    const name = details.nameAr || details.nameEn || ((details.rainbow === true || details.rainbow === 'true')
       ? COLOR_LABELS_AR.rainbow
-      : details.nameAr || details.nameEn || COLOR_LABELS_AR[id.toLowerCase()] || details.hex || (id.startsWith('custom-') ? 'لون غير مسمى' : id)
+      : COLOR_LABELS_AR[id.toLowerCase()] || details.hex || (id.startsWith('custom-') ? 'لون غير مسمى' : id))
     const secondName = details.secondNameAr || details.secondNameEn || details.secondHex
     return { id, name: secondName ? `${name} + ${secondName}` : name, rainbow: details.rainbow === true || details.rainbow === 'true' }
   })
@@ -71,6 +71,8 @@ function normalize(product, updatedAt, translations = {}) {
     sizes: (Array.isArray(product.sizes) ? product.sizes : Array.isArray(product.variants?.sizes) ? product.variants.sizes : []).map((size) => text(size.name || size)).filter(Boolean),
     sizePrices,
     sizeOriginalPrices,
+    imageColors: product.imageColors && typeof product.imageColors === 'object' ? product.imageColors : {},
+    colorImages: product.colorImages && typeof product.colorImages === 'object' ? product.colorImages : {},
     whatsappUrl: text(product.whatsappUrl || product.whatsAppUrl || ''),
     images: images.map((image) => typeof image === 'string' ? image : image.url || image.src).filter(Boolean),
     updatedAt,

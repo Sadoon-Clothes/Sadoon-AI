@@ -540,12 +540,12 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     ? { ...directMatch, item: getCatalog().find((item) => item.slug === previousSlug) || null }
     : directMatch
   if (productChangeRequest) {
-    const requestedProduct = matchProduct(customerMessage, { postMap: {} }).item
+    const requestedProduct = matchOrderProduct(customerMessage)
     if (requestedProduct) {
       const draft = createOrderDraft(requestedProduct, 'collecting')
       orderDrafts.set(senderId, draft)
       conversationProducts.set(senderId, requestedProduct.slug)
-      const reply = withBrandName(advanceOrderDraft(draft, requestedProduct, customerText))
+      const reply = withBrandName(advanceOrderDraft(draft, requestedProduct, customerMessage))
       await rememberReply(senderId, userText, reply, requestedProduct.slug)
       return reply
     }
@@ -578,6 +578,24 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       await rememberReply(senderId, userText, reply, match.item.slug)
       return reply
     }
+  }
+  if (intent?.photos && match.item) {
+    conversationProducts.set(senderId, match.item.slug)
+    const draft = orderDrafts.get(senderId)
+    const requestedColor = getOrderOptionFromText(getAvailableColors(match.item), customerMessage, 'color')
+    if (draft?.slug === match.item.slug && requestedColor) draft.color = requestedColor
+    const otherIntent = { ...intent, photos: false }
+    const details = Object.values(otherIntent).some(Boolean)
+      ? buildOfflineReply(customerMessage, match, otherIntent, previousUserTexts)
+      : ''
+    const colorLine = requestedColor ? `هجيبلك صور اللون ${requestedColor} 👌` : ''
+    const photoCount = getProductImageUrls(match.item, requestedColor || (draft?.slug === match.item.slug ? draft.color : '')).length
+    const photoReply = photoCount
+      ? colorLine || `اتفضل الصور المتاحة لـ ${match.item.title} 👌`
+      : `مش موجود صور مسجلة للمنتج حاليًا: ${match.item.title}.`
+    const reply = withBrandName([details, photoReply].filter(Boolean).join('\n'))
+    await rememberReply(senderId, userText, reply, match.item.slug)
+    return reply
   }
   const activeOrderDraft = orderDrafts.get(senderId)
   if (activeOrderDraft && (!imageUrls.length || match.item)) {
@@ -619,19 +637,6 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   if (match.item) {
     conversationProducts.set(senderId, match.item.slug)
     if (conversationProducts.size > 500) conversationProducts.delete(conversationProducts.keys().next().value)
-  }
-  if (intent?.photos && match.item) {
-    const otherIntent = { ...intent, photos: false }
-    const details = Object.values(otherIntent).some(Boolean)
-      ? buildOfflineReply(customerText, match, otherIntent, previousUserTexts)
-      : ''
-    const photoCount = (match.item.images || []).length
-    const photoReply = photoCount
-      ? `اتفضل الصور المتاحة لـ ${match.item.title} 👌`
-      : `مش موجود صور مسجلة للمنتج حاليًا: ${match.item.title}.`
-    const reply = withBrandName([details, photoReply].filter(Boolean).join('\n'))
-    await rememberReply(senderId, userText, reply, match.item.slug)
-    return reply
   }
   if (intent?.shipping && !intent.photos && !intent.color && !intent.price && !intent.size && !intent.weight && !intent.height && !intent.details && !intent.link && !intent.availability) {
     const reply = withBrandName(buildShippingReply(match.item))
@@ -944,9 +949,25 @@ function buildShippingReply(item = null) {
 function getAvailableColors(item) {
   const options = Array.isArray(item.colorOptions) ? item.colorOptions : []
   const values = options.length
-    ? options.map((option) => (option.rainbow ? 'كل الألوان' : option.name)).filter(Boolean)
+    ? options.map((option) => option.name || (option.rainbow ? 'كل الألوان' : '')).filter(Boolean)
     : (item.colors || [])
   return [...new Map(values.map((value) => [normalizeText(value), value])).values()]
+}
+
+function getProductImageUrls(item, requestedColor = '') {
+  const images = catalogImageUrls(item)
+  if (!requestedColor) return images
+  const options = (item.colorOptions || []).filter((entry) => normalizeText(entry.name) === normalizeText(requestedColor))
+  const optionIds = new Set(options.map((option) => String(option.id)))
+  if (!optionIds.size) return images
+  const mappedImages = images.filter((url) => optionIds.has(String(item.imageColors?.[url] || item.imageColors?.[imageIdentity(url)] || '')))
+  const colorImageUrls = [...optionIds].flatMap((id) => {
+    const colorImage = item.colorImages?.[id]
+    return (Array.isArray(colorImage) ? colorImage : colorImage ? [colorImage] : [])
+      .map((image) => typeof image === 'string' ? image : image.url || image.src).filter(Boolean)
+  })
+  const selectedImages = [...new Set([...mappedImages, ...colorImageUrls])]
+  return selectedImages.length ? selectedImages : images
 }
 
 function formatAvailableSizes(sizes = []) {
@@ -957,6 +978,7 @@ function formatAvailableSizes(sizes = []) {
       const arabicIndex = arabicDigits.indexOf(digit)
       return String(arabicIndex >= 0 ? arabicIndex : persianDigits.indexOf(digit))
     })
+    if (/^\d{1,3}(?:[-–_]\d{1,3}){2,}$/.test(ascii)) return ascii.split(/[-–_]/).join(' | ')
     const range = ascii.match(/(\d{1,3})\s*[-–_]\s*(\d{1,3})/)
     if (!range) return size
     const first = Number(range[1])
@@ -1049,15 +1071,36 @@ function getOrderOptionFromText(options, text, kind) {
     if (normalized && (query.includes(normalized) || normalized.split(' ').filter(Boolean).every((word) => query.split(' ').includes(word)))) return option
     if (kind === 'size') {
       const range = normalized.match(/(?:^| )(\d{1,3}) (\d{1,3})(?: |$)/)
-      const requested = query.match(/(?:^| )(\d{1,3})(?: |$)/)
-      if (range && requested && Number(requested[1]) >= Number(range[1]) && Number(requested[1]) <= Number(range[2])) return option
+      const requested = query.match(/(?:مقاس|المقاس) (\d{1,3})(?: |$)/) || query.match(/(?:^| )(\d{1,3})(?: |$)/)
+      const numericValues = normalized.match(/\d{1,3}/g)?.map(Number) || []
+      if (requested && numericValues.length > 2 && numericValues.includes(Number(requested[1]))) return requested[1]
+      if (range && requested && Number(requested[1]) >= Math.min(Number(range[1]), Number(range[2])) && Number(requested[1]) <= Math.max(Number(range[1]), Number(range[2]))) return requested[1]
     }
     if (kind === 'color') {
-      const canonical = COLOR_CANONICAL[normalizeText(option)]
-      if (canonical && query.split(' ').includes(canonical)) return option
+      const ignoredColorWords = new Set(['لون', 'اللون', 'كل', 'الالوان'])
+      const queryCanonical = new Set(query.split(' ').filter((word) => !ignoredColorWords.has(word)).map((word) => COLOR_CANONICAL[word] || word))
+      const optionCanonical = normalized.split(' ').filter((word) => !ignoredColorWords.has(word)).map((word) => COLOR_CANONICAL[word] || word)
+      if (optionCanonical.some((word) => queryCanonical.has(word))) return option
     }
   }
   return ''
+}
+
+function matchOrderProduct(text) {
+  const catalog = getCatalog()
+  const strongMatch = matchProduct(text, { catalog, postMap: {} }).item
+  if (strongMatch) return strongMatch
+  const ignored = new Set(['عايز', 'عاوزه', 'عاوز', 'اريد', 'محتاج', 'اطلب', 'اشتري', 'احجز', 'المنتج', 'منتج', 'المقاس', 'مقاس', 'اللون', 'لون', 'المتاح', 'متاح'])
+  const queryWords = [...new Set(normalizeText(text).split(' ').filter((word) => word.length >= 3 && !ignored.has(word) && !/^\d+$/.test(word)))]
+  const titleWords = (item) => [...new Set(normalizeText(item.title).split(' ').filter((word) => word.length >= 3))]
+  const ranked = catalog.map((item) => ({ item, matches: queryWords.filter((word) => titleWords(item).includes(word)) }))
+    .filter((entry) => entry.matches.length)
+    .sort((left, right) => right.matches.length - left.matches.length)
+  const best = ranked[0]
+  if (!best) return null
+  if (best.matches.length > (ranked[1]?.matches.length || 0)) return best.item
+  if (best.matches.some((word) => catalog.filter((item) => titleWords(item).includes(word)).length === 1)) return best.item
+  return null
 }
 
 function hasOrderSelectionValue(text, kind) {
@@ -1091,12 +1134,27 @@ function advanceOrderDraft(draft, item, text) {
   draft.slug = item.slug
   const sizes = [...new Set(item.sizes || [])]
   const colors = [...new Set(getAvailableColors(item))]
-  if (sizes.length === 1 && !draft.size) draft.size = sizes[0]
-  if (colors.length === 1 && !draft.color) draft.color = colors[0]
-  const chosenSize = getOrderOptionFromText(sizes, text, 'size')
-  const chosenColor = getOrderOptionFromText(colors, text, 'color')
-  if (chosenSize) draft.size = chosenSize
+  const chosenSize = getOrderOptionFromText(sizes, text, 'size') || getOrderOptionFromText(sizes, draft.pendingSize || '', 'size')
+  const chosenColor = getOrderOptionFromText(colors, text, 'color') || getOrderOptionFromText(colors, draft.pendingColor || '', 'color')
+  const sizeWasRequested = /(?:مقاس|المقاس|size)/.test(normalizeText(text)) || Boolean(draft.pendingSize)
+  const colorWasRequested = /(?:لون|اللون|color)/.test(normalizeText(text)) || Boolean(draft.pendingColor)
   if (chosenColor) draft.color = chosenColor
+  else if (colors.length === 1 && !draft.color) draft.color = colors[0]
+  if (chosenSize) draft.size = chosenSize
+  else if (sizes.length === 1 && !draft.size) draft.size = sizes[0]
+  if (sizeWasRequested && !chosenSize && sizes.length) {
+    draft.size = ''
+    const requested = draft.pendingSize || normalizeText(text).match(/(?:مقاس|المقاس) ([\p{L}\p{N}-]+)/u)?.[1] || ''
+    const colorNote = draft.color ? ` سجلت اللون ${draft.color}.` : ''
+    return `المقاس ${requested ? `${requested} ` : ''}مش ظاهر ضمن المتاح.${colorNote} المقاس المتاح: ${formatAvailableSizes(sizes)}.`
+  }
+  if (colorWasRequested && !chosenColor && colors.length) {
+    draft.color = ''
+    const sizeNote = draft.size ? ` سجلت المقاس ${draft.size}.` : ''
+    return `اللون المطلوب مش ظاهر ضمن المتاح.${sizeNote} الألوان المتاحة: ${colors.join('، ')}.`
+  }
+  delete draft.pendingSize
+  delete draft.pendingColor
   return buildOrderNextStep(draft, item)
 }
 
@@ -1104,12 +1162,27 @@ function advanceOrderConversation(senderId, draft, matchedItem, text) {
   if (draft.stage === 'confirm-order' && isOrderGenericChangeRequest(text)) {
     return 'أكيد 👌 تحب تغيّر المنتج، ولا المقاس، ولا اللون؟'
   }
-  const item = matchedItem || getCatalog().find((product) => product.slug === draft.slug)
+  const orderProductMatch = draft.stage === 'product' ? matchOrderProduct(text) : null
+  const selectedItem = draft.stage === 'product' ? orderProductMatch : matchedItem
+  const item = selectedItem || getCatalog().find((product) => product.slug === draft.slug)
   if (draft.stage === 'product') {
-    if (!matchedItem) return 'ابعت اسم المنتج أو رابطه، ولو تقدر اكتب المقاس واللون اللي عايزهم.'
-    Object.assign(draft, createOrderDraft(matchedItem, 'collecting'))
-    conversationProducts.set(senderId, matchedItem.slug)
-    return advanceOrderDraft(draft, matchedItem, text)
+    if (!selectedItem) {
+      const catalog = getCatalog()
+      const allSizes = [...new Set(catalog.flatMap((product) => product.sizes || []))]
+      const allColors = [...new Set(catalog.flatMap((product) => getAvailableColors(product)))]
+      draft.pendingSize = getOrderOptionFromText(allSizes, text, 'size') || draft.pendingSize || ''
+      draft.pendingColor = getOrderOptionFromText(allColors, text, 'color') || draft.pendingColor || ''
+      const captured = [draft.pendingSize ? `المقاس ${draft.pendingSize}` : '', draft.pendingColor ? `اللون ${draft.pendingColor}` : ''].filter(Boolean)
+      const details = captured.length ? `سجلت ${captured.join(' و')} 👌 ` : ''
+      return `${details}مش لاقي منتج مطابق للاسم ده في الكتالوج. ابعت الاسم الظاهر على الموقع أو رابط المنتج عشان أكمل الطلب.`
+    }
+    const pendingSize = draft.pendingSize
+    const pendingColor = draft.pendingColor
+    Object.assign(draft, createOrderDraft(selectedItem, 'collecting'))
+    draft.pendingSize = pendingSize
+    draft.pendingColor = pendingColor
+    conversationProducts.set(senderId, selectedItem.slug)
+    return advanceOrderDraft(draft, selectedItem, text)
   }
   if (!item) {
     orderDrafts.delete(senderId)
@@ -1239,7 +1312,7 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
     const knownColors = ['black', 'white', 'red', 'blue', 'green', 'beige', 'camel', 'brown', 'navy', 'burgundy', 'grey', 'yellow', 'pink', 'purple']
     const requestedColor = knownColors.find((color) => new RegExp(`(^| )${color}(?= |$)`, 'i').test(normalizedQuery))
       || (normalizedQuery.match(/(?:لون|اللون) ([\p{L}]+)/u) || [])[1]
-    const requestedColorOption = requestedColor && availableColors.find((color) => normalizeText(color).split(' ').some((word) => (COLOR_CANONICAL[word] || word) === requestedColor))
+    const requestedColorOption = getOrderOptionFromText(availableColors, userText, 'color')
     const priceFor = (size) => getPriceText(item, size)
     const details = []
     if (intent.shipping) details.push(buildShippingReply(item))
@@ -1418,8 +1491,14 @@ async function handleWebhook(body, { dryRun = false } = {}) {
       if (getProductIntent(text)?.photos) {
         const productSlug = conversationProducts.get(senderId)
         const product = getCatalog().find((item) => item.slug === productSlug)
-        if (product?.images?.length) {
-          const messengerImages = product.images.map((_url, index) => getMessengerImageUrl(product, index))
+        const draft = orderDrafts.get(senderId)
+        const requestedColor = product ? getOrderOptionFromText(getAvailableColors(product), text, 'color') : ''
+        const selectedColor = requestedColor || (draft?.slug === product?.slug ? draft.color : '')
+        const selectedImages = product ? getProductImageUrls(product, selectedColor) : []
+        if (product && selectedImages.length) {
+          const messengerImages = selectedImages.map((imageUrl) => product.images.findIndex((image) => imageIdentity(typeof image === 'string' ? image : image?.url || image?.src) === imageIdentity(imageUrl)))
+            .filter((index) => index >= 0)
+            .map((index) => getMessengerImageUrl(product, index))
           const sentImages = await sendMessengerImages(senderId, messengerImages)
           if (sentImages < messengerImages.length) {
             const imageLinks = messengerImages.map((url, index) => `🖼️ الصورة ${index + 1}: ${url}`).join('\n')
