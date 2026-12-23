@@ -6,6 +6,7 @@ const CATALOG_CACHE_TTL_MS = Math.max(30_000, Math.min(60_000, Number(process.en
 let catalogCache
 let catalogCacheExpiresAt = 0
 let catalogRefreshPromise
+let catalogCacheIsRemote = false
 const NORMALIZED = (value) => String(value || '')
   .toLocaleLowerCase('ar')
   .normalize('NFKD')
@@ -80,6 +81,30 @@ function catalogItems(data) {
   return Array.isArray(data) ? data : Array.isArray(data?.products) ? data.products : []
 }
 
+function normalizeRemoteProduct(product) {
+  const slug = String(product?.slug || product?.id || '').trim()
+  if (!slug) return null
+  const sizePrices = product.sizePrices && typeof product.sizePrices === 'object' ? product.sizePrices : {}
+  const colorIds = Array.isArray(product.colors) ? product.colors : Array.isArray(product.variants?.colors) ? product.variants.colors : []
+  const colorOptions = colorIds.map((entry) => {
+    const id = String(entry?.id || entry?.name || entry || '')
+    const details = product.colorDetails?.[id] || {}
+    return { id, name: details.nameAr || details.nameEn || id, rainbow: details.rainbow === true || details.rainbow === 'true' }
+  }).filter((color) => color.id)
+  const images = Array.isArray(product.images) && product.images.length ? product.images : product.image ? [product.image] : []
+  const title = product.name || product.title || slug
+  return {
+    ...product, id: String(product.id ?? slug), slug,
+    url: product.url || `https://sadoon.shop/product/${encodeURIComponent(slug)}`,
+    title: typeof title === 'string' ? title : title.ar || title.en || slug,
+    description: product.description || product.shortDescription || product.longDescription || product.details || product.summary || product.specifications || '',
+    price: Number(product.price) || Math.min(...Object.values(sizePrices).map(Number).filter((value) => Number.isFinite(value) && value > 0)) || 0,
+    currency: product.currency || 'EGP', colors: colorOptions.map((color) => color.name), colorOptions,
+    sizes: (Array.isArray(product.sizes) ? product.sizes : Array.isArray(product.variants?.sizes) ? product.variants.sizes : []).map((size) => String(size?.name || size)),
+    sizePrices, images: images.map((image) => typeof image === 'string' ? image : image?.url || image?.src).filter(Boolean),
+  }
+}
+
 function getCatalog() {
   if (!catalogCache || Date.now() >= catalogCacheExpiresAt) {
     catalogCache = catalogItems(loadJson(path.join(ROOT, 'catalog.json'), []))
@@ -89,30 +114,31 @@ function getCatalog() {
 }
 
 async function refreshCatalog() {
-  const url = process.env.CATALOG_JSON_URL
-  if (Date.now() < catalogCacheExpiresAt) return getCatalog()
-  if (!url) return getCatalog()
+  const urls = [...new Set([process.env.CATALOG_JSON_URL, process.env.CATALOG_API_URL, 'https://clothes-backend-three.vercel.app/api/store'].filter(Boolean))]
+  if (catalogCacheIsRemote && Date.now() < catalogCacheExpiresAt) return getCatalog()
+  if (!urls.length) return getCatalog()
   if (catalogRefreshPromise) return catalogRefreshPromise
   catalogRefreshPromise = (async () => {
-    try {
-      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) })
-      if (!response.ok) throw Object.assign(new Error('catalog fetch failed'), { status: response.status })
-      const items = catalogItems(await response.json())
-      if (!items.length) throw new Error('remote catalog is empty or invalid')
-      catalogCache = items
-      catalogCacheExpiresAt = Date.now() + CATALOG_CACHE_TTL_MS
-    } catch (error) {
-      if (!catalogCache) catalogCache = catalogItems(loadJson(path.join(ROOT, 'catalog.json'), []))
-      catalogCacheExpiresAt = Date.now() + Math.min(CATALOG_CACHE_TTL_MS, 30_000)
-      console.warn(`Remote catalog refresh failed (${error.status || 'request error'}); using the last local cache.`)
-    } finally {
-      catalogRefreshPromise = null
+    let lastError
+    for (const url of urls) {
+      try {
+        const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) })
+        if (!response.ok) throw Object.assign(new Error('catalog fetch failed'), { status: response.status })
+        const items = catalogItems(await response.json()).map(normalizeRemoteProduct).filter(Boolean)
+        if (!items.length) throw new Error('remote catalog is empty or invalid')
+        catalogCache = items
+        catalogCacheIsRemote = true
+        catalogCacheExpiresAt = Date.now() + CATALOG_CACHE_TTL_MS
+        return catalogCache
+      } catch (error) { lastError = error }
     }
+    if (!catalogCache) catalogCache = catalogItems(loadJson(path.join(ROOT, 'catalog.json'), []))
+    catalogCacheExpiresAt = Date.now() + Math.min(CATALOG_CACHE_TTL_MS, 30_000)
+    console.warn(`Remote catalog refresh failed (${lastError?.status || 'request error'}); using the last local cache.`)
     return catalogCache
-  })()
+  })().finally(() => { catalogRefreshPromise = null })
   return catalogRefreshPromise
 }
-
 function getSafeInfo() {
   const info = loadJson(path.join(ROOT, 'info.json'), {})
   if (!info || typeof info !== 'object' || Array.isArray(info)) return {}
