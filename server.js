@@ -1425,4 +1425,15 @@ if (require.main === module && !process.env.VERCEL) {
   scheduleCatalogSync()
 }
 
-module.exports = { app, buildOfflineReply, buildProductSummaryReply, buildShippingReply, checkGeminiModels, generateSalesReply, handleWebhook, matchProduct, sendMessengerImages, withBrandName }
+module.exports = Object.assign(app, {
+  app,
+  buildOfflineReply,
+  buildProductSummaryReply,
+  buildShippingReply,
+  checkGeminiModels,
+  generateSalesReply,
+  handleWebhook,
+  matchProduct,
+  sendMessengerImages,
+  withBrandName,
+})
