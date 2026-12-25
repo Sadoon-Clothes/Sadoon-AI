@@ -14,7 +14,7 @@ process.env.WHATSAPP_PURCHASE_URL = 'https://wa.me/201149136865'
 
 const { app, buildProductSummaryReply, generateSalesReply, handleWebhook } = require('../server')
 const apiApp = require('../api')
-const { getCatalog } = require('../catalog')
+const { getCatalog, normalizeText } = require('../catalog')
 assert.equal(apiApp, app, 'Vercel entrypoint must export the Express app')
 
 async function main() {
@@ -45,6 +45,7 @@ async function main() {
 
     const product = getCatalog()[0]
     assert.ok(product?.url, 'dry-run needs the local catalog fixture')
+    assert.equal(normalizeText('عاااوزة مقاس ٥٢'), 'اريد مقاس 52', 'Arabic spelling variants and stretched letters must normalize for matching')
     const imageFallback = await generateSalesReply('dry-image-sender', '', ['https://example.com/unmatched-image.jpg'])
     assert.ok(imageFallback.includes('تحليل الصور مش مفعّل'), 'unmatched images without Gemini must receive the configured fallback reply')
 
