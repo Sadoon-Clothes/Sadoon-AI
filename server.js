@@ -14,12 +14,28 @@ const WEBHOOK_PROCESSING_TIMEOUT_MS = Math.max(1000, Math.min(25_000, Number(pro
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN
 const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN
 const GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || 'v27.0'
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
+const GEMINI_API_KEYS = [...new Set([process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY, process.env.GEMINI_API_KEY_2].filter(Boolean))]
 const MODEL_CANDIDATES = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))]
-const ai = GEMINI_API_KEY ? new GoogleGenAI({
-  apiKey: GEMINI_API_KEY,
+const geminiClients = GEMINI_API_KEYS.map((apiKey) => new GoogleGenAI({
+  apiKey,
   httpOptions: { timeout: 12_000, retryOptions: { attempts: 1 } },
-}) : null
+}))
+const ai = geminiClients[0] || null
+
+async function generateWithGemini(model, contents, config) {
+  let lastError
+  for (let keyIndex = 0; keyIndex < geminiClients.length; keyIndex++) {
+    try {
+      const result = await geminiClients[keyIndex].models.generateContent({ model, contents, config })
+      if (keyIndex > 0) console.log(`Gemini request succeeded with backup API key (key ${keyIndex + 1}).`)
+      return result
+    } catch (error) {
+      lastError = error
+      console.warn(`Gemini request failed with API key ${keyIndex + 1} (${safeError(error)}).${keyIndex + 1 < geminiClients.length ? ' Trying backup key.' : ''}`)
+    }
+  }
+  throw lastError || new Error('Gemini is not configured')
+}
 const conversationHistory = new Map()
 const conversationProducts = new Map()
 const orderDrafts = new Map()
@@ -755,11 +771,11 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     let visionError
     for (const model of MODEL_CANDIDATES) {
       try {
-        visionResult = await ai.models.generateContent({
+        visionResult = await generateWithGemini(
           model,
-          contents: [{ role: 'user', parts: visionParts }],
-          config: { systemInstruction: 'أنت نظام مطابقة صور منتجات. أعد JSON صالحًا فقط ولا تضف أي كلام.' },
-        })
+          [{ role: 'user', parts: visionParts }],
+          { systemInstruction: 'أنت نظام مطابقة صور منتجات. أعد JSON صالحًا فقط ولا تضف أي كلام.' },
+        )
         break
       } catch (error) {
         visionError = error
@@ -807,7 +823,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   let response
   let lastError
   for (const model of MODEL_CANDIDATES) {
-    try { response = await ai.models.generateContent({ model, contents, config: { systemInstruction } }); break }
+    try { response = await generateWithGemini(model, contents, { systemInstruction }); break }
     catch (error) { lastError = error; console.warn(`Gemini model request failed (${safeError(error)}); trying next configured fallback.`) }
   }
   if (!response) throw lastError || new Error('No Gemini model available')
