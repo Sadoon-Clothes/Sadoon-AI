@@ -11,6 +11,7 @@ const app = express()
 app.use(express.json({ limit: '2mb' }))
 const PORT = process.env.PORT || 3000
 const WEBHOOK_PROCESSING_TIMEOUT_MS = Math.max(1000, Math.min(25_000, Number(process.env.WEBHOOK_PROCESSING_TIMEOUT_MS) || 22_000))
+const GEMINI_REQUEST_TIMEOUT_MS = 10_000
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN
 const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN
 const GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || 'v27.0'
@@ -18,9 +19,10 @@ const GEMINI_API_KEYS = [...new Set([process.env.GEMINI_API_KEY || process.env.G
 const MODEL_CANDIDATES = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'].filter(Boolean))]
 const geminiClients = GEMINI_API_KEYS.map((apiKey) => new GoogleGenAI({
   apiKey,
-  httpOptions: { timeout: 12_000, retryOptions: { attempts: 1 } },
+  httpOptions: { timeout: GEMINI_REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } },
 }))
 const ai = geminiClients[0] || null
+console.log(`Gemini API keys configured: ${geminiClients.length}; per-key request timeout: ${GEMINI_REQUEST_TIMEOUT_MS}ms.`)
 
 async function generateWithGemini(model, contents, config) {
   let lastError

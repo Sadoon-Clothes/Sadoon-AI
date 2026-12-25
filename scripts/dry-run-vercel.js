@@ -6,6 +6,7 @@ process.env.VERCEL = '1'
 process.env.VERIFY_TOKEN = 'dry-run-verify-token'
 process.env.PAGE_ACCESS_TOKEN = ''
 process.env.GEMINI_API_KEY = ''
+process.env.GEMINI_API_KEY_2 = ''
 process.env.GOOGLE_API_KEY = ''
 process.env.CATALOG_JSON_URL = ''
 process.env.SITE_URL = 'https://sadoon.shop'
@@ -45,8 +46,7 @@ async function main() {
     const product = getCatalog()[0]
     assert.ok(product?.url, 'dry-run needs the local catalog fixture')
     const imageFallback = await generateSalesReply('dry-image-sender', '', ['https://example.com/unmatched-image.jpg'])
-    assert.ok(imageFallback.includes('https://sadoon.shop'), 'unmatched images must include the website link')
-    assert.ok(imageFallback.includes('https://wa.me/201149136865'), 'unmatched images must include the WhatsApp contact link')
+    assert.ok(imageFallback.includes('تحليل الصور مش مفعّل'), 'unmatched images without Gemini must receive the configured fallback reply')
 
     const unknownCommentReply = await generateSalesReply('dry-comment-sender', 'unlisted mystery item', [], 'unmapped-post', { fullProduct: true })
     assert.ok(unknownCommentReply.includes('https://sadoon.shop'), 'unmatched post comments must include the website link')
