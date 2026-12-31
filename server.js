@@ -1322,11 +1322,9 @@ function getProductWhatsAppUrl(item, requestedSize = '', requestedColor = '') {
   let url
   try { url = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
   catch { url = new URL('https://wa.me/201149136865') }
-  const lines = [`عاوز اطلب المنتج: ${item.title}`]
-  if (requestedSize) lines.push(`المقاس المطلوب: ${requestedSize}`)
-  if (requestedColor) lines.push(`اللون المطلوب: ${requestedColor}`)
-  lines.push(`السعر: ${getPriceText(item, requestedSize || undefined)}`, `رابط المنتج: ${item.url}`, `رقم المنتج: ${item.id}`)
-  url.searchParams.set('text', lines.join('\n'))
+  const selection = [requestedSize && `مقاس ${requestedSize}`, requestedColor && `لون ${requestedColor}`].filter(Boolean)
+  // The product slug identifies the item for the sales team; keep the wa.me URL compact.
+  url.searchParams.set('text', [`طلب ${item.slug}`, ...selection].join(' - '))
   return url.toString()
 }
 
@@ -1389,7 +1387,7 @@ function buildProductSummaryReply(item, postDescription = '') {
   lines.push(`🎨 الألوان المتاحة: ${colors.length ? colors.join('، ') : 'مش موضحة في بيانات المنتج'}`)
   lines.push(`🔗 رابط المنتج: ${item.url}`)
   lines.push('')
-  lines.push(`🟢 واتساب: ${getProductWhatsAppUrl(item)}`)
+  lines.push(`🟢 للطلب على واتساب: ${getProductWhatsAppUrl(item)}`)
   return lines.join('\n')
 }
 
