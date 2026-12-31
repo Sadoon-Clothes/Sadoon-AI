@@ -1018,10 +1018,22 @@ function buildShippingReply(item = null) {
 function buildProductWeightReply(item, asksExactWeight = false) {
   const productText = normalizeText([item?.title, item?.description, item?.details, item?.summary].filter(Boolean).join(' '))
   const exactWeightNote = asksExactWeight ? ' الوزن الدقيق بالجرام مش مسجل عندي.' : ''
-  if (/شتوي|شتويه|winter/.test(productText)) return `أيوه، ${item.title} شتوي، فخامة الثوب تقيلة ودافية.${exactWeightNote}`
-  if (/صيفي|صيفيه|summer/.test(productText)) return `لأ، ${item.title} صيفي وخامته خفيفة.${exactWeightNote}`
-  if (/خريفي|خريفيه|autumn|fall/.test(productText)) return `${item.title} خريفي، فوزنه متوسط ومش تقيل زي الشتوي.${exactWeightNote}`
-  return `${item.title}: وصف المنتج ما بيحددش إذا كان تقيل أو خفيف${asksExactWeight ? '، والوزن بالجرام مش مسجل' : ''}.`
+  let weightAnswer
+  if (/شتوي|شتويه|winter/.test(productText)) weightAnswer = `أيوه، ${item.title} شتوي، فخامته تقيلة ودافية.${exactWeightNote}`
+  else if (/صيفي|صيفيه|summer/.test(productText)) weightAnswer = `لأ، ${item.title} صيفي وخامته خفيفة.${exactWeightNote}`
+  else if (/خريفي|خريفيه|autumn|fall/.test(productText)) weightAnswer = `${item.title} خريفي، فوزنه متوسط ومش تقيل زي الشتوي.${exactWeightNote}`
+  else weightAnswer = `${item.title}: وصف المنتج ما بيحددش إذا كان تقيل أو خفيف${asksExactWeight ? '، والوزن بالجرام مش مسجل' : ''}.`
+
+  const colors = getAvailableColors(item)
+  const sizes = [...new Set(item.sizes || [])]
+  return [
+    weightAnswer,
+    `🧥 المنتج: ${item.title}`,
+    `💰 السعر: ${getPriceText(item)}`,
+    `📏 المقاسات: ${sizes.length ? formatAvailableSizes(sizes) : 'مش موضحة في بيانات المنتج'}`,
+    `🎨 الألوان: ${colors.length ? colors.join('، ') : 'مش موضحة في بيانات المنتج'}`,
+    `🔗 رابط المنتج: ${item.url}`,
+  ].join('\n')
 }
 
 function getAvailableColors(item) {
