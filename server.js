@@ -648,7 +648,8 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       await rememberReply(senderId, userText, reply, previousProductSlug)
       return reply
     }
-    const reply = withBrandName(buildProductWeightReply(match.item, intent.productWeight))
+    const selection = getProductSelectionFromHistory(match.item, customerMessage, previousUserTexts, orderDrafts.get(senderId))
+    const reply = withBrandName(buildProductWeightReply(match.item, intent.productWeight, selection.size, selection.color))
     await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
@@ -660,12 +661,16 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     return reply
   }
   if (intent?.contact) {
-    const reply = withBrandName(buildContactReply(intent.contact, match.item, customerText))
+    const selection = match.item
+      ? getProductSelectionFromHistory(match.item, customerText, previousUserTexts, orderDrafts.get(senderId))
+      : { size: '', color: '' }
+    const reply = withBrandName(buildContactReply(intent.contact, match.item, customerText, selection.size, selection.color))
     await rememberReply(senderId, userText, reply, match.item?.slug)
     return reply
   }
   if (fullProduct && match.item) {
-    const reply = withBrandName(buildProductSummaryReply(match.item, postDescription))
+    const selection = getProductSelectionFromHistory(match.item, customerMessage, previousUserTexts, orderDrafts.get(senderId))
+    const reply = withBrandName(buildProductSummaryReply(match.item, postDescription, selection.size, selection.color))
     await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
@@ -981,7 +986,9 @@ function buildSizeGuideReply(userText, item = null, previousUserTexts = []) {
       const orderSize = garmentSize || recommendation.row.garmentSize
       lines.push(`📏 المقاس المناسب لك: ${orderSize} (طولك ${heightCm} سم ووزنك ${weightKg} كجم).`)
       if (item) {
-        lines.push(`🟢 للطلب بمقاس ${orderSize}: ${getProductWhatsAppUrl(item, String(orderSize))}`)
+        const requestedColor = [userText, ...previousUserTexts]
+          .map((text) => getOrderOptionFromText(getAvailableColors(item), text, 'color')).find(Boolean) || ''
+        lines.push(`🟢 للطلب بمقاس ${orderSize}: ${getProductWhatsAppUrl(item, String(orderSize), requestedColor)}`)
       }
     }
   }
@@ -1015,7 +1022,7 @@ function buildShippingReply(item = null) {
   return lines.join('\n')
 }
 
-function buildProductWeightReply(item, asksExactWeight = false) {
+function buildProductWeightReply(item, asksExactWeight = false, requestedSize = '', requestedColor = '') {
   const productText = normalizeText([item?.title, item?.description, item?.details, item?.summary].filter(Boolean).join(' '))
   const exactWeightNote = asksExactWeight ? ' الوزن الدقيق بالجرام مش مسجل عندي.' : ''
   let weightAnswer
@@ -1024,7 +1031,19 @@ function buildProductWeightReply(item, asksExactWeight = false) {
   else if (/خريفي|خريفيه|autumn|fall/.test(productText)) weightAnswer = `${item.title} خريفي، فوزنه متوسط ومش تقيل زي الشتوي.${exactWeightNote}`
   else weightAnswer = `${item.title}: وصف المنتج ما بيحددش إذا كان تقيل أو خفيف${asksExactWeight ? '، والوزن بالجرام مش مسجل' : ''}.`
 
-  return `${weightAnswer}\n\n${buildProductSummaryReply(item)}`
+  return `${weightAnswer}\n\n${buildProductSummaryReply(item, '', requestedSize, requestedColor)}`
+}
+
+function getProductSelectionFromHistory(item, currentText = '', previousUserTexts = [], draft = null) {
+  const sizeTexts = [currentText, ...previousUserTexts]
+  const colorTexts = [currentText, ...previousUserTexts]
+  const sizeFromText = sizeTexts.map((text) => getOrderOptionFromText(item.sizes || [], text, 'size')).find(Boolean) || ''
+  const colorFromText = colorTexts.map((text) => getOrderOptionFromText(getAvailableColors(item), text, 'color')).find(Boolean) || ''
+  const draftMatches = draft?.slug === item.slug
+  return {
+    size: sizeFromText || (draftMatches ? draft.size : '') || '',
+    color: colorFromText || (draftMatches ? draft.color : '') || '',
+  }
 }
 
 function getAvailableColors(item) {
@@ -1093,10 +1112,10 @@ function displayPriceAmount(amount) {
   return value > 0 && Number.isInteger(value) && value % 10 === 0 ? value - 1 : value
 }
 
-function buildContactReply(mode, item = null, userText = '') {
+function buildContactReply(mode, item = null, userText = '', requestedSize = '', requestedColor = '') {
   const text = normalizeText(userText)
   const explicitProductOrder = item && /(?:عايز|عاوزه|عاوز|اريد|محتاج|نفسي)? ?(?:اطلب|اشتري|احجز)|طلب(?:ي|ه|ها)? للمنتج|order|buy/.test(text)
-  const whatsappUrl = explicitProductOrder ? getProductWhatsAppUrl(item) : WHATSAPP_PURCHASE_URL
+  const whatsappUrl = explicitProductOrder ? getProductWhatsAppUrl(item, requestedSize, requestedColor) : WHATSAPP_PURCHASE_URL
   if (mode === 'phone') return `للاتصال: ${CONTACT_PHONE_NUMBER}`
   if (mode === 'whatsapp') return `للشات على واتساب: ${whatsappUrl}`
   return `للتواصل:\n📞 اتصال: ${CONTACT_PHONE_NUMBER}\n💬 واتساب: ${whatsappUrl}`
@@ -1376,7 +1395,7 @@ function buildMatchedImageReply(userText, item, previousUserTexts = []) {
   return [details, photoReply].filter(Boolean).join('\n')
 }
 
-function buildProductSummaryReply(item, postDescription = '') {
+function buildProductSummaryReply(item, postDescription = '', requestedSize = '', requestedColor = '') {
   const colors = getAvailableColors(item)
   const sizes = [...new Set(item.sizes || [])]
   const postedDescription = String(postDescription || '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim()
@@ -1387,9 +1406,11 @@ function buildProductSummaryReply(item, postDescription = '') {
   lines.push(`💰 السعر: ${getPriceText(item)}`)
   lines.push(`📏 المقاسات المتاحة: ${sizes.length ? sizes.map((size) => `${formatAvailableSizes([size])} (${getPriceText(item, size)})`).join('، ') : 'مش موضحة في بيانات المنتج'}`)
   lines.push(`🎨 الألوان المتاحة: ${colors.length ? colors.join('، ') : 'مش موضحة في بيانات المنتج'}`)
+  const selectedOptions = [requestedSize && `المقاس ${requestedSize}`, requestedColor && `اللون ${requestedColor}`].filter(Boolean)
+  if (selectedOptions.length) lines.push(`✅ اختيارك: ${selectedOptions.join('، ')}`)
   lines.push(`🔗 رابط المنتج: ${item.url}`)
   lines.push('')
-  lines.push(`🟢 للطلب على واتساب: ${getProductWhatsAppUrl(item)}`)
+  lines.push(`🟢 للطلب على واتساب: ${getProductWhatsAppUrl(item, requestedSize, requestedColor)}`)
   return lines.join('\n')
 }
 
@@ -1434,6 +1455,11 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
       else if (requestedColor) details.push(`اللون المطلوب مش ظاهر ضمن المتاح${availableColors.length ? ` (${availableColors.join('، ')})` : ''}.`)
       else details.push(availableColors.length ? `الألوان المتاحة: ${availableColors.join('، ')}.` : 'تفاصيل الألوان مش ظاهرة في بيانات المتجر الحالية.')
     }
+    if (requestedSizeOption || requestedColorOption) {
+      const selectedSize = requestedSizeOption ? String(requestedSizeOption) : ''
+      const selectedColor = requestedColorOption || ''
+      details.push(`🟢 للطلب بالاختيار ده على واتساب: ${getProductWhatsAppUrl(item, selectedSize, selectedColor)}`)
+    }
     if (intent.size && requestedSizeOption && intent.price) details.push(`سعر المقاس ${requestedSizeOption}: ${priceFor(requestedSizeOption)}.`)
     if (intent.availability && !intent.size && !intent.color) details.push(availableSizes.length || availableColors.length ? 'المنتج متاح حسب الخيارات الموضحة.' : 'حالة التوفر الحالية مش موضحة في بيانات المتجر.')
     if (intent.details) {
@@ -1445,7 +1471,10 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
     if (intent.link) details.push(`🔗 رابط المنتج: ${item.url}`)
     return details.filter(Boolean).join('\n') || `🧥 ${item.title}`
   }
-  if (item) return buildProductSummaryReply(item)
+  if (item) {
+    const selection = getProductSelectionFromHistory(item, userText, previousUserTexts)
+    return buildProductSummaryReply(item, '', selection.size, selection.color)
+  }
   return FALLBACK
 }
 
