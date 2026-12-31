@@ -29,12 +29,17 @@ const SYNONYMS = new Map([
   ['عنابي', 'burgundy'], ['نبيتي', 'burgundy'], ['خمري', 'burgundy'], ['اسمر', 'brown'],
   ['موف', 'purple'], ['رمادي', 'grey'], ['رصاصي', 'grey'], ['اصفر', 'yellow'], ['زهري', 'pink'], ['بمبي', 'pink'], ['كحلي', 'navy'],
   ['صغير', 's'], ['سمول', 's'], ['متوسط', 'm'], ['ميديم', 'm'], ['كبير', 'l'], ['لارج', 'l'], ['كبير جدا', 'xl'],
-  ['اكس', 'xs'], ['سمول', 's'], ['ميديم', 'm'], ['لارج', 'l'], ['اكس لارج', 'xl'], ['اكس اكس لارج', 'xxl'],
+  // Match the full Arabic letter names first: "اكس" is X, not XS.
+  ['اكس اكس اكس لارج', 'xxxl'], ['ثري اكس لارج', 'xxxl'], ['3 اكس لارج', 'xxxl'],
+  ['اكس اكس لارج', 'xxl'], ['دبل اكس لارج', 'xxl'], ['2 اكس لارج', 'xxl'], ['اكس اكس', 'xxl'],
+  ['اكس لارج', 'xl'], ['اكسترا لارج', 'xl'], ['اكس سمول', 'xs'], ['اكس', 'x'],
 ])
 
 function normalizeText(value) {
   let text = NORMALIZED(value)
-  for (const [from, to] of SYNONYMS) text = text.replace(new RegExp(`(^| )${from}(?= |$)`, 'g'), `$1${to}`)
+  for (const [from, to] of [...SYNONYMS].sort((left, right) => right[0].length - left[0].length)) {
+    text = text.replace(new RegExp(`(^| )${from}(?= |$)`, 'g'), `$1${to}`)
+  }
   return text
 }
 

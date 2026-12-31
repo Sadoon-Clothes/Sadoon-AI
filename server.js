@@ -327,6 +327,25 @@ async function sendPrivateCommentReply(commentId, text) {
   } catch (error) { console.error(`Private comment reply failed: ${safeError(error)}`) }
 }
 
+async function sendPublicCommentReply(commentId, text) {
+  if (!PAGE_ACCESS_TOKEN || !commentId) return
+  try {
+    const body = new URLSearchParams({ message: withBrandName(text), access_token: PAGE_ACCESS_TOKEN })
+    const response = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(commentId)}/comments`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body,
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!response.ok) {
+      let detail = ''
+      try {
+        const error = (await response.json()).error || {}
+        detail = [error.code, error.error_subcode, error.message].filter(Boolean).join(': ')
+      } catch {}
+      console.error(`Public comment reply failed (HTTP ${response.status}${detail ? `, ${detail}` : ''}).`)
+    } else console.log('Public comment reply sent.')
+  } catch (error) { console.error(`Public comment reply failed: ${safeError(error)}`) }
+}
+
 function extractPostImages(attachments, output = []) {
   for (const attachment of attachments || []) {
     const source = attachment?.media?.image?.src || attachment?.unshimmed_url || attachment?.url
@@ -551,8 +570,10 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
   const customerMessage = customerText || userText
   const productChangeRequest = isOrderProductChangeRequest(customerMessage)
   const previousUserTexts = history.filter((turn) => turn.role === 'user').map((turn) => turn.content).reverse()
-  const previousProductSlug = !fullProduct && conversationProducts.get(senderId)
-  const contextFollowUp = !intent && isBareContextFollowUp(userText) && previousProductSlug
+  const previousProductSlug = !fullProduct && (conversationProducts.get(senderId)
+    || [...history].reverse().map((turn) => turn.productSlug).find((slug) => slug && getCatalog().some((product) => product.slug === slug)))
+  if (previousProductSlug) conversationProducts.set(senderId, previousProductSlug)
+  const contextFollowUp = !intent && (isBareContextFollowUp(userText) || isStandaloneSizeReply(userText)) && previousProductSlug
   const previousSlug = !productChangeRequest && (intent || contextFollowUp) && previousProductSlug
   const hasStrongReference = Boolean(postId || directMatch.urls.length || directMatch.item)
   const match = directMatch.item && (hasStrongReference || !previousSlug) ? directMatch : previousSlug
@@ -583,7 +604,7 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     if (!match.item) {
       if (!imageUrls.length) {
         if (!orderDrafts.has(senderId)) orderDrafts.set(senderId, { stage: 'product' })
-        const reply = withBrandName('تمام 👌 اكتب اسم المنتج أو رابطه، والمقاس واللون اللي تحبهم لو عارفهم، عشان أجهز طلبك.')
+        const reply = withBrandName('تمام 👌 ابعت اسم المنتج أو صورته أو رابطه. ولو تحب، اكتب أي تفصيلة تميّزه زي اللون أو الخامة، وأنا هساعدك نوصله خطوة خطوة.')
         await rememberReply(senderId, userText, reply)
         return reply
       }
@@ -613,6 +634,21 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       ? colorLine || `اتفضل الصور المتاحة لـ ${match.item.title} 👌`
       : `مش موجود صور مسجلة للمنتج حاليًا: ${match.item.title}.`
     const reply = withBrandName([details, photoReply].filter(Boolean).join('\n'))
+    await rememberReply(senderId, userText, reply, match.item.slug)
+    return reply
+  }
+  if (intent?.location) {
+    const reply = withBrandName('سعدون موجودة داخل مصر 🇪🇬 والشحن متاح لكل محافظات مصر، وكمان فيه توصيل دولي.')
+    await rememberReply(senderId, userText, reply, match.item?.slug || previousProductSlug)
+    return reply
+  }
+  if (intent?.productWeight || intent?.heaviness) {
+    if (!match.item) {
+      const reply = withBrandName('تقصد أنهي منتج؟ ابعت اسمه أو رابطه أو صورته، وأنا أقولك إذا كان تقيل أو خفيف.')
+      await rememberReply(senderId, userText, reply, previousProductSlug)
+      return reply
+    }
+    const reply = withBrandName(buildProductWeightReply(match.item, intent.productWeight))
     await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
@@ -652,8 +688,8 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       return reply
     }
     const clarification = intent.photos
-      ? 'تقصد صور أنهي منتج؟ ابعت اسمه أو رابطه | هبعتلك كل الصور المتاحة له'
-      : 'تقصد أنهي منتج؟ ابعت اسمه أو رابطه | وأنا أقولك التفاصيل المسجلة عنه'
+      ? 'أكيد 👌 ابعت اسم المنتج أو صورته أو رابطه، وأنا أجيبلك الصور المتاحة له.'
+      : 'أكيد 👌 تقصد أنهي منتج؟ ابعت اسمه أو صورته أو رابطه، أو أي تفصيلة تميّزه وأنا أساعدك.'
     const reply = withBrandName(clarification)
     await rememberReply(senderId, userText, reply)
     return reply
@@ -705,6 +741,9 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     `أنت مساعد مبيعات ودعم لصفحة ${BRAND_NAME}. أجب عن كل رسالة باللهجة المصرية وباختصار ولطف، واكتب اسم المتجر «سعدون» فقط. لا تكتب الاسم بصيغة أخرى.`,
     'ما تبدأش كل إجابة بترحيب. رحّب بس لما العميل يسلّم أو في أول رسالة، وما تكررش رسالة الترحيب بعد كده.',
     'افهم العامية المصرية واختلافات الكتابة والأخطاء الإملائية البسيطة، ومنها إضافة أو حذف ال التعريف والواو، اختلاف الهمزة والياء والتاء المربوطة، ومدّ الحروف. استخدم سياق المحادثة لتحديد المقصود، وردّ بإملاء واضح من غير ما تنتقد كتابة العميل. حافظ على أسماء المنتجات والروابط كما هي في البيانات. اربط أسئلة المتابعة القصيرة بآخر منتج واضح في المحادثة. لو العميل طلب رابط منتج وذكر اسمه، ابعت رابط ذلك المنتج مباشرة من البيانات.',
+    'في المقاسات، افهم X وx واكس كمقاس X، وXL واكس لارج كمقاس XL، وXXL واكس اكس لارج كمقاس XXL، وكذلك XS وXXXL وباقي الاختصارات. لو المنتج مقاساته أرقام أو مدى مثل 56 - 62، افهم الرقم الذي يختاره العميل داخل المدى حتى لو كتب معه X أو XL كشرح إضافي؛ لا ترفضه لمجرد وجود وصف إضافي. استخدم المقاسات المتاحة للمنتج الحالي فقط.',
+    'لو العميل بيسأل عن مكان سعدون أو هل هو داخل مصر، جاوبه مباشرة إن سعدون موجودة داخل مصر، والشحن متاح لكل المحافظات ويوجد توصيل دولي. لو بيسأل إذا كان منتج تقيل أو خفيف، استنتج من اسم ووصف المنتج: شتوي يعني تقيل ودافي، صيفي يعني خفيف، وخريفي يعني متوسط. لو سأل عن وزن دقيق بالجرام ومفيش رقم مسجل، وضح إن الوزن الدقيق غير مسجل مع ذكر نوع الخامة أو الموسم. ما تخلطش وزن المنتج بوزن جسم العميل أو دليل المقاسات.',
+    'خلّي المحادثة خطوة خطوة: سجّل اسم أو صورة أو رابط المنتج من الرسائل السابقة، وما تطلبش من العميل يعيده لو اتحدد. لو التفاصيل ناقصة، اطلب معلومة واحدة مفيدة في كل مرة. اقبل اسم المنتج أو صورته أو رابطه أو وصفاً قصيراً يميّزه. لو العميل لا يعرف الاسم، ساعده بسؤال بسيط عن اللون أو الخامة أو شكل القطعة، وما تكرر نفس طلب التوضيح بعد ما يجاوب.',
     'اكتب ردودك بإملاء عربي واضح ومتسق، مع الحفاظ على اللهجة المصرية في التعبير. لا تقلّد الأخطاء الإملائية أو تكرار الحروف في رسالة العميل، ولا تغيّر نص اسم المنتج أو الرابط.',
     'لو العميل بعت صورة منتج، قارنها بصور المنتجات المرجعية المرفقة وابحث في الكتالوج عن نفس القطعة. لو التطابق واضح، جاوب عن النقطة التي سأل عنها؛ ولو لم يكتب سؤالاً، اذكر اسم المنتج باختصار. لو مش واثق، قول إنك مش قادر تحدده من الصورة واطلب صورة أوضح أو اسم المنتج. ما تخمنش منتجاً لمجرد إنه قريب في الشكل.',
     'لما يسأل عن السعر اذكر السعر الحالي والأصلي ونسبة الخصم إذا كانت مسجلة. لما يسأل عن الألوان أو المقاس اذكر الخيارات المسجلة وأكد بوضوح إذا كان اختياره غير متوفر. لو طلب وصفاً، استخدم الوصف المسجل فقط. لا تضف رابط المنتج أو واتساب إلا إذا طلبهما أو كان يجهز للطلب.',
@@ -750,16 +789,16 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     }
   }
   if (imageUrls.length && !match.item) {
-    const candidateSummary = visualCandidates.map(({ slug, title }) => ({ slug, title }))
+    const candidateSummary = getCatalog().map(({ slug, title, url }) => ({ slug, title, url }))
     const visionParts = [
-      { text: `حلل صورة العميل وقارن شكل القطعة نفسها بصور الكتالوج المرجعية التالية. تجاهل إطار Messenger ونصوص وسعر بطاقة المنتج؛ ركز على الملابس والتطريز واللون والتفاصيل. اختر منتجًا فقط إذا كان التطابق واضحًا. أعد JSON فقط بالشكل {"slug":"معرف المنتج أو null","confidence":0.0}. المنتجات: ${JSON.stringify(candidateSummary)}` },
+      { text: `افحص صورة العميل كويس. لو فيها لقطة شاشة أو منشور، اقرأ أي رابط ظاهر يبدأ بـ https://sadoon.shop/product/ واستخرج اسم المنتج من الجزء الأخير في الرابط؛ الرابط المكتوب دليل مباشر حتى لو صورة المنتج نفسها مش موجودة في مراجع الصور. طابق الـ slug المستخرج مع قائمة المنتجات. لو مفيش رابط، قارن شكل القطعة بصور الكتالوج المرجعية وارجع تطابق واضح فقط. أعد JSON فقط بالشكل {"slug":"معرف المنتج أو null","url":"رابط المنتج الظاهر أو null","confidence":0.0}. المنتجات: ${JSON.stringify(candidateSummary)}` },
       ...currentParts.slice(1),
     ]
     const uploadedImage = currentParts.find((part) => part.inlineData)?.inlineData?.data
     const imageFingerprint = uploadedImage ? crypto.createHash('sha256').update(uploadedImage).digest('hex') : ''
     const cachedVisualMatch = imageFingerprint ? visualMatchCache.get(imageFingerprint) : null
     if (cachedVisualMatch) {
-      const matchedProduct = cachedVisualMatch.slug ? visualCandidates.find((product) => product.slug === cachedVisualMatch.slug) : null
+      const matchedProduct = cachedVisualMatch.slug ? getCatalog().find((product) => product.slug === cachedVisualMatch.slug) : null
       if (matchedProduct) conversationProducts.set(senderId, matchedProduct.slug)
       const message = cachedVisualMatch.confidence >= 0.72
         ? intent?.order && matchedProduct
@@ -794,14 +833,14 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
       await rememberReply(senderId, userText, reply)
       return reply
     }
-    const visualMatch = parseVisualMatch(visionResult.text, visualCandidates)
+    const visualMatch = parseVisualMatch(visionResult.text, getCatalog())
     if (!visualMatch) {
       const reply = withBrandName('وصلتني الصورة، لكن ما قدرتش أطلع منها تطابق واضح. ممكن تبعت صورة أقرب للقطعة نفسها؟')
       await rememberReply(senderId, userText, reply)
       return reply
     }
     if (visualMatch.confidence >= 0.72) {
-      const matchedProduct = visualMatch.slug ? visualCandidates.find((product) => product.slug === visualMatch.slug) : null
+      const matchedProduct = visualMatch.slug ? getCatalog().find((product) => product.slug === visualMatch.slug) : null
       if (imageFingerprint) {
         visualMatchCache.set(imageFingerprint, visualMatch)
         if (visualMatchCache.size > 500) visualMatchCache.delete(visualMatchCache.keys().next().value)
@@ -850,13 +889,18 @@ function getProductIntent(userText) {
   const asksWhatsApp = /واتساب|واتس|شات|chat|whatsapp|راسل|رساله|رسالة/.test(text)
   const asksContact = /تواصل|التواصل|رقم.{0,12}(?:تليفون|هاتف|تواصل)|رقمك|رقمكم|الهاتف|التليفون|الموبايل|contact/.test(text)
   const order = /(?:عايز|عاوزه|عاوز|اريد|محتاج|نفسي)? ?(?:اطلب|اشتري|احجز)|طلب(?:ي|ه|ها)? للمنتج|order|buy/.test(text)
+  const productWeight = /وزن|وزنه|وزنها/.test(text) && /(?:الثوب|التوب|المنتج|القطعه|قطعه|اللبس|القماش|جرام|جرامات)/.test(text)
   const contact = asksPhone && !asksWhatsApp ? 'phone' : asksWhatsApp && !asksPhone ? 'whatsapp' : asksContact || (asksPhone && asksWhatsApp) ? 'both' : null
   const intent = {
     order,
     contact,
+    location: /داخل مصر|جوا مصر|في مصر|فى مصر|خارج مصر|برا مصر|بره مصر|مكانكم|موجودين فين|عنوانكم|location|where are you/.test(text)
+      || /مصر/.test(text) && /داخل|خارج|جوا|برا|بره|في|فى/.test(text),
+    productWeight,
+    heaviness: /تقيل|ثقيل|خفيف|heavy|light/.test(text),
     price: /سعر|بكام|بكم|كام|تكلف|غالي|خصم|تخفيض|price|cost|discount/.test(text),
-    size: /مقاس|مقاسي|مقاسات|size/.test(text),
-    weight: /وزن|وزني|وزنه|وزنها|كيلو|كجم|كغ|\bkg\b|weight/.test(text),
+    size: /مقاس|مقاسي|مقاسات|size|(?:^| )(?:xs|s|m|l|x|xl|xxl|xxxl|2xl|3xl|4xl)(?= |$)/.test(text),
+    weight: !productWeight && /وزن|وزني|كيلو|كجم|كغ|\bkg\b|weight/.test(text),
     height: /طولي|طولك|الطول|\bcm\b|height/.test(text),
     recommendSize: /(?:انهي|ايه|ما هو|اي) مقاس.{0,20}(?:ينفع|يناسب|مناسب)|(?:يناسبني|ينفعلي|ينفع لي|مقاسي المناسب|المقاس المناسب|اختار مقاس)/.test(text),
     shipping: /شحن|شحنه|الشحن|توصيل|توصل|دليفري|delivery|shipping|\bship\b/.test(text),
@@ -876,6 +920,11 @@ function isGreeting(userText) {
 
 function isBareContextFollowUp(userText) {
   return /^(?:طب|طيب|تمام|ماشي|اه|ايوه|أيوه|كمان|وبعدين|حلو|اوكي|okay|ok)[.!؟\s]*$/i.test(String(userText || '').trim())
+}
+
+function isStandaloneSizeReply(userText) {
+  const text = normalizeText(userText).trim()
+  return /^(?:xs|s|m|l|x|xl|xxl|xxxl|2xl|3xl|4xl|\d{1,3})(?:\s+(?:xs|s|m|l|x|xl|xxl|xxxl|2xl|3xl|4xl))?[.!؟]*$/.test(text)
 }
 
 function parseBodyMeasurements(userText) {
@@ -964,6 +1013,15 @@ function buildShippingReply(item = null) {
     } catch { lines.push('https://wa.me/201149136865') }
   }
   return lines.join('\n')
+}
+
+function buildProductWeightReply(item, asksExactWeight = false) {
+  const productText = normalizeText([item?.title, item?.description, item?.details, item?.summary].filter(Boolean).join(' '))
+  const exactWeightNote = asksExactWeight ? ' الوزن الدقيق بالجرام مش مسجل عندي.' : ''
+  if (/شتوي|شتويه|winter/.test(productText)) return `أيوه، ${item.title} شتوي، فخامة الثوب تقيلة ودافية.${exactWeightNote}`
+  if (/صيفي|صيفيه|summer/.test(productText)) return `لأ، ${item.title} صيفي وخامته خفيفة.${exactWeightNote}`
+  if (/خريفي|خريفيه|autumn|fall/.test(productText)) return `${item.title} خريفي، فوزنه متوسط ومش تقيل زي الشتوي.${exactWeightNote}`
+  return `${item.title}: وصف المنتج ما بيحددش إذا كان تقيل أو خفيف${asksExactWeight ? '، والوزن بالجرام مش مسجل' : ''}.`
 }
 
 function getAvailableColors(item) {
@@ -1102,9 +1160,12 @@ function isOrderGenericChangeRequest(text) {
 
 function getOrderOptionFromText(options, text, kind) {
   const query = normalizeText(text)
+  const queryWords = query.split(' ').filter(Boolean)
   for (const option of options) {
     const normalized = normalizeText(option)
-    if (normalized && (query.includes(normalized) || normalized.split(' ').filter(Boolean).every((word) => query.split(' ').includes(word)))) return option
+    if (normalized && (kind === 'size'
+      ? (queryWords.includes(normalized) || normalized.split(' ').filter(Boolean).every((word) => queryWords.includes(word)))
+      : (query.includes(normalized) || normalized.split(' ').filter(Boolean).every((word) => queryWords.includes(word))))) return option
     if (kind === 'size') {
       const range = normalized.match(/(?:^| )(\d{1,3}) (\d{1,3})(?: |$)/)
       const requested = query.match(/(?:مقاس|المقاس) (\d{1,3})(?: |$)/) || query.match(/(?:^| )(\d{1,3})(?: |$)/)
@@ -1149,10 +1210,8 @@ function hasOrderSelectionValue(text, kind) {
 function buildOrderNextStep(draft, item) {
   const sizes = [...new Set(item.sizes || [])]
   const colors = [...new Set(getAvailableColors(item))]
-  const missing = []
-  if (sizes.length > 1 && !draft.size) missing.push(`المقاس (${formatAvailableSizes(sizes)})`)
-  if (colors.length > 1 && !draft.color) missing.push(`اللون (${colors.join('، ')})`)
-  if (missing.length) return `تحب أنهي ${missing.join(' و')}؟`
+  if (sizes.length > 1 && !draft.size) return `تحب أنهي مقاس؟ المتاح: ${formatAvailableSizes(sizes)}.`
+  if (colors.length > 1 && !draft.color) return `تحب أنهي لون؟ المتاح: ${colors.join('، ')}.`
   draft.stage = 'confirm-order'
   const lines = [
     'مراجعة الطلب:',
@@ -1276,9 +1335,12 @@ function parseVisualMatch(text, catalog) {
     const confidence = Number(result.confidence)
     if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) return null
     const rawSlug = result.slug ?? result.product_slug ?? result.productSlug ?? null
-    const slug = rawSlug == null ? null : String(rawSlug)
+    const rawUrl = result.url ?? result.product_url ?? result.productUrl ?? ''
+    const suppliedUrl = [rawUrl, rawSlug].find((value) => typeof value === 'string' && /https?:\/\//i.test(value)) || ''
+    const urlMatch = suppliedUrl ? matchProduct(suppliedUrl, { catalog, postMap: {} }).item : null
+    const slug = urlMatch?.slug || (rawSlug == null || /https?:\/\//i.test(String(rawSlug)) ? null : String(rawSlug))
     if (slug && !catalog.some((product) => product.slug === slug)) return null
-    return { slug, confidence }
+    return { slug, confidence, url: suppliedUrl || null }
   } catch { return null }
 }
 
@@ -1335,8 +1397,11 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
     const availableSizes = item.sizes || []
     const availableColors = getAvailableColors(item)
     const normalizedQuery = normalizeText(userText)
-    const requestedSize = ['xs', 's', 'm', 'l', 'xl', 'xxl', 'xxxl', '2xl', '3xl', '4xl'].find((size) => new RegExp(`(^| )${size}(?= |$)`, 'i').test(normalizedQuery))
-      || (!intent.weight && (String(userText || '').match(/\b\d{1,3}(?:[-–]\d{1,3})?\b/) || [])[0])
+    const requestedLetterSize = ['xs', 's', 'm', 'l', 'x', 'xl', 'xxl', 'xxxl', '2xl', '3xl', '4xl']
+      .find((size) => normalizedQuery.split(' ').includes(size))
+    const requestedNumberSize = !intent.weight && (normalizedQuery.match(/(?:^| )(\d{1,3})(?= |$)/) || [])[1]
+    const hasNumericSizes = availableSizes.some((size) => /\d/.test(normalizeText(size)))
+    const requestedSize = hasNumericSizes && requestedNumberSize ? requestedNumberSize : requestedLetterSize || requestedNumberSize
     const requestedSizeOption = requestedSize && availableSizes.find((size) => {
       const option = normalizeText(size)
       const requested = normalizeText(requestedSize)
@@ -1480,7 +1545,10 @@ async function handleWebhook(body, { dryRun = false } = {}) {
             customerText: message,
           })
         } catch (error) { console.error(`Comment AI fallback (${safeError(error)}).`) }
-        await sendPrivateCommentReply(commentId, reply)
+        await Promise.all([
+          sendPrivateCommentReply(commentId, reply),
+          sendPublicCommentReply(commentId, reply),
+        ])
       }
     }
     for (const event of entry.messaging || []) {
