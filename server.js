@@ -1319,12 +1319,14 @@ function advanceOrderConversation(senderId, draft, matchedItem, text) {
 }
 
 function getProductWhatsAppUrl(item, requestedSize = '', requestedColor = '') {
+  const configuredOrigin = process.env.WHATSAPP_REDIRECT_BASE_URL
+    || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')
+    || (process.env.VERCEL ? 'https://sadoon-ai.vercel.app' : SITE_URL)
   let url
-  try { url = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
-  catch { url = new URL('https://wa.me/201149136865') }
-  const selection = [requestedSize && `مقاس ${requestedSize}`, requestedColor && `لون ${requestedColor}`].filter(Boolean)
-  // The product slug identifies the item for the sales team; keep the wa.me URL compact.
-  url.searchParams.set('text', [`طلب ${item.slug}`, ...selection].join(' - '))
+  try { url = new URL(`/w/${encodeURIComponent(item.slug)}`, configuredOrigin) }
+  catch { url = new URL(`/w/${encodeURIComponent(item.slug)}`, 'https://sadoon-ai.vercel.app') }
+  if (requestedSize) url.searchParams.set('size', requestedSize)
+  if (requestedColor) url.searchParams.set('color', requestedColor)
   return url.toString()
 }
 
@@ -1443,7 +1445,7 @@ function buildOfflineReply(userText, match = matchProduct(userText), intent = ge
     if (intent.link) details.push(`🔗 رابط المنتج: ${item.url}`)
     return details.filter(Boolean).join('\n') || `🧥 ${item.title}`
   }
-  if (item) return [`لقيت المنتج الأقرب لطلبك: ${item.title}`, `💰 السعر: ${getPriceText(item)}`, `🔗 رابط المنتج: ${item.url}`, '', `🟢 واتساب: ${getProductWhatsAppUrl(item)}`].join('\n')
+  if (item) return buildProductSummaryReply(item)
   return FALLBACK
 }
 
@@ -1457,6 +1459,20 @@ function getFallbackForSender(senderId, userText, match, intent = getProductInte
 
 app.get('/', (_req, res) => res.status(200).json({ ok: true, service: 'sadoon-ai' }))
 app.get('/api/health', (_req, res) => res.status(200).json({ ok: true, service: 'sadoon-ai' }))
+
+app.get('/w/:slug', (req, res) => {
+  const item = getCatalog().find((product) => product.slug === String(req.params.slug || ''))
+  if (!item) return res.sendStatus(404)
+  let whatsappUrl
+  try { whatsappUrl = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
+  catch { whatsappUrl = new URL('https://wa.me/201149136865') }
+  const lines = [`طلب ${item.title} (${item.slug})`]
+  if (req.query.size) lines.push(`المقاس: ${String(req.query.size).slice(0, 32)}`)
+  if (req.query.color) lines.push(`اللون: ${String(req.query.color).slice(0, 48)}`)
+  lines.push(`رابط المنتج: ${item.url}`)
+  whatsappUrl.searchParams.set('text', lines.join('\n'))
+  return res.redirect(302, whatsappUrl.toString())
+})
 
 app.get('/api/messenger-image', async (req, res) => {
   const product = getCatalog().find((item) => item.slug === String(req.query.slug || ''))
