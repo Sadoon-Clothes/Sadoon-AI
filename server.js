@@ -713,6 +713,12 @@ async function generateSalesReply(senderId, userText, imageUrls = [], postId, { 
     await rememberReply(senderId, userText, reply, match.item.slug)
     return reply
   }
+  if (!intent && match.item && !fullProduct && !imageUrls.length) {
+    const selection = getProductSelectionFromHistory(match.item, customerMessage, previousUserTexts, orderDrafts.get(senderId))
+    const reply = withBrandName(buildProductSummaryReply(match.item, '', selection.size, selection.color))
+    await rememberReply(senderId, userText, reply, match.item.slug)
+    return reply
+  }
   if (intent?.negotiation && !intent.photos && !intent.color && !intent.price && !intent.size && !intent.weight && !intent.height && !intent.details && !intent.link && !intent.availability && !intent.shipping) {
     const item = match.item
     const price = item ? `السعر المسجل: ${getPriceText(item)}` : ''
@@ -1088,7 +1094,8 @@ function formatAvailableSizes(sizes = []) {
     if (end - start > 60) return size
     const remainder = ascii.replace(range[0], '').replace(/^[_\s-]+|[_\s-]+$/g, '').replace(/_/g, '/')
     const numbers = Array.from({ length: end - start + 1 }, (_value, index) => start + index).join(' | ')
-    return `بيتراوح بين ${start} - ${end}${remainder ? ` ${remainder}` : ''} (${numbers})`
+    const isolateLtr = (value) => `\u2066${value}\u2069`
+    return `بيتراوح بين ${isolateLtr(`${start} - ${end}`)}${remainder ? ` ${isolateLtr(remainder)}` : ''} (${isolateLtr(numbers)})`
   }).join('، ')
 }
 
@@ -1400,7 +1407,8 @@ function buildProductSummaryReply(item, postDescription = '', requestedSize = ''
   const sizes = [...new Set(item.sizes || [])]
   const postedDescription = String(postDescription || '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim()
   const description = String(item.description || item.details || item.summary || postedDescription).trim()
-  const lines = [`🧥 اسم الصنف: ${item.title}`]
+  const category = getProductCategory(item)
+  const lines = [`🏷️ نوع الصنف: ${category}`, `🧥 اسم المنتج: ${item.title}`]
   if (description && normalizeText(description) !== normalizeText(item.title)) lines.push(`🧵 الخامة والتفاصيل: ${description}`)
   else lines.push('📝 تفاصيل إضافية مش موضحة في بيانات المنتج.')
   lines.push(`💰 السعر: ${getPriceText(item)}`)
@@ -1412,6 +1420,26 @@ function buildProductSummaryReply(item, postDescription = '', requestedSize = ''
   lines.push('')
   lines.push(`🟢 للطلب على واتساب: ${getProductWhatsAppUrl(item, requestedSize, requestedColor)}`)
   return lines.join('\n')
+}
+
+function getProductCategory(item) {
+  const explicit = [item?.categoryName, item?.category?.name, item?.category?.title, item?.type]
+    .find((value) => typeof value === 'string' && value.trim())
+  if (explicit) return explicit.trim()
+  const productText = normalizeText([item?.title, item?.description, item?.details, item?.summary].filter(Boolean).join(' '))
+  const categories = [
+    ['ثوب', /(?:^| )(?:ثوب|توب)(?: |$)/],
+    ['عباية', /(?:^| )عبايه(?: |$)/],
+    ['جلابية', /(?:^| )جلابيه(?: |$)/],
+    ['قميص', /(?:^| )قميص(?: |$)/],
+    ['بنطلون', /(?:^| )بنطلون(?: |$)/],
+    ['جاكيت', /(?:^| )(?:جاكيت|جاكت)(?: |$)/],
+    ['طقم', /(?:^| )طقم(?: |$)/],
+    ['شماغ', /(?:^| )شماغ(?: |$)/],
+    ['غترة', /(?:^| )غتره(?: |$)/],
+    ['طاقية', /(?:^| )طاقيه(?: |$)/],
+  ]
+  return categories.find(([, pattern]) => pattern.test(productText))?.[0] || 'ملابس'
 }
 
 function buildOfflineReply(userText, match = matchProduct(userText), intent = getProductIntent(userText), previousUserTexts = []) {
