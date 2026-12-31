@@ -1466,9 +1466,21 @@ app.get('/w/:slug', (req, res) => {
   let whatsappUrl
   try { whatsappUrl = new URL(item.whatsappUrl || WHATSAPP_PURCHASE_URL) }
   catch { whatsappUrl = new URL('https://wa.me/201149136865') }
-  const lines = [`طلب ${item.title} (${item.slug})`]
-  if (req.query.size) lines.push(`المقاس: ${String(req.query.size).slice(0, 32)}`)
-  if (req.query.color) lines.push(`اللون: ${String(req.query.color).slice(0, 48)}`)
+  const requestedSize = String(req.query.size || '').slice(0, 32)
+  const requestedColor = String(req.query.color || '').slice(0, 48)
+  const sizes = [...new Set(item.sizes || [])]
+  const colors = getAvailableColors(item)
+  const lines = [
+    'عاوز اطلب',
+    `اسم المنتج: ${item.title}`,
+    `رقم المنتج: ${item.id}`,
+    `السعر: ${getPriceText(item, requestedSize || undefined)}`,
+  ]
+  if (requestedSize) lines.push(`المقاس: ${requestedSize}`)
+  else if (sizes.length) lines.push(`المقاسات المتاحة: ${formatAvailableSizes(sizes)}`)
+  if (requestedColor) lines.push(`اللون: ${requestedColor}`)
+  else if (colors.length) lines.push(`الألوان المتاحة: ${colors.join('، ')}`)
+  if (item.description) lines.push(`تفاصيل المنتج: ${item.description}`)
   lines.push(`رابط المنتج: ${item.url}`)
   whatsappUrl.searchParams.set('text', lines.join('\n'))
   return res.redirect(302, whatsappUrl.toString())
