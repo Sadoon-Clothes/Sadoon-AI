@@ -1024,16 +1024,7 @@ function buildProductWeightReply(item, asksExactWeight = false) {
   else if (/خريفي|خريفيه|autumn|fall/.test(productText)) weightAnswer = `${item.title} خريفي، فوزنه متوسط ومش تقيل زي الشتوي.${exactWeightNote}`
   else weightAnswer = `${item.title}: وصف المنتج ما بيحددش إذا كان تقيل أو خفيف${asksExactWeight ? '، والوزن بالجرام مش مسجل' : ''}.`
 
-  const colors = getAvailableColors(item)
-  const sizes = [...new Set(item.sizes || [])]
-  return [
-    weightAnswer,
-    `🧥 المنتج: ${item.title}`,
-    `💰 السعر: ${getPriceText(item)}`,
-    `📏 المقاسات: ${sizes.length ? formatAvailableSizes(sizes) : 'مش موضحة في بيانات المنتج'}`,
-    `🎨 الألوان: ${colors.length ? colors.join('، ') : 'مش موضحة في بيانات المنتج'}`,
-    `🔗 رابط المنتج: ${item.url}`,
-  ].join('\n')
+  return `${weightAnswer}\n\n${buildProductSummaryReply(item)}`
 }
 
 function getAvailableColors(item) {
@@ -1390,12 +1381,12 @@ function buildProductSummaryReply(item, postDescription = '') {
   const sizes = [...new Set(item.sizes || [])]
   const postedDescription = String(postDescription || '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim()
   const description = String(item.description || item.details || item.summary || postedDescription).trim()
-  const lines = [`🧥 المنتج: ${item.title}`]
-  if (description && normalizeText(description) !== normalizeText(item.title)) lines.push(`📝 الوصف: ${description}`)
-  else lines.push('📝 الوصف التفصيلي غير متوفر في بيانات المنتج الحالية.')
+  const lines = [`🧥 اسم الصنف: ${item.title}`]
+  if (description && normalizeText(description) !== normalizeText(item.title)) lines.push(`🧵 الخامة والتفاصيل: ${description}`)
+  else lines.push('📝 تفاصيل إضافية مش موضحة في بيانات المنتج.')
   lines.push(`💰 السعر: ${getPriceText(item)}`)
-  lines.push(`🎨 الألوان المتاحة: ${colors.length ? colors.join('، ') : 'أسماء الألوان غير موضحة في بيانات الموقع'}`)
-  lines.push(`📏 المقاسات المتاحة: ${sizes.length ? sizes.map((size) => `${formatAvailableSizes([size])} (${getPriceText(item, size)})`).join('، ') : 'غير موضحة في بيانات الموقع'}`)
+  lines.push(`📏 المقاسات المتاحة: ${sizes.length ? sizes.map((size) => `${formatAvailableSizes([size])} (${getPriceText(item, size)})`).join('، ') : 'مش موضحة في بيانات المنتج'}`)
+  lines.push(`🎨 الألوان المتاحة: ${colors.length ? colors.join('، ') : 'مش موضحة في بيانات المنتج'}`)
   lines.push(`🔗 رابط المنتج: ${item.url}`)
   lines.push('')
   lines.push(`🟢 واتساب: ${getProductWhatsAppUrl(item)}`)
